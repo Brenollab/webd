@@ -1,0 +1,28 @@
+REQUISITOS
+
+Os requisitos completos estao disponiveis na versao V10, acessiveis apos
+clicar em "Dicas". No final dessa secao constam as instrucoes de uso.
+
+Dependencias necessarias para comecar a usar:
+
+- yt-dlp (ou youtube-dl)
+- FFmpeg (precisa estar instalado e adicionado ao PATH do sistema)
+
+COMO INSTALAR (Windows, via winget):
+
+  winget install -e --id yt-dlp.yt-dlp
+
+O comando acima ja resolve o FFmpeg como dependencia automaticamente
+(o winget instala o Gyan.FFmpeg junto e adiciona ao PATH sozinho).
+
+Se quiser instalar separado/garantir manualmente:
+
+  winget install -e --id yt-dlp.yt-dlp
+  winget install -e --id Gyan.FFmpeg
+
+Apos instalar, abra um terminal novo e confirme com:
+
+  yt-dlp --version
+  ffmpeg -version
+
+Sem esses dois itens instalados, o programa nao funciona.
