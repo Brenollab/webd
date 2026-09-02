@@ -1,0 +1,12 @@
+# Ferramentas que o [i] baixa sozinho (yt-dlp, ffmpeg, ffprobe, gallery-dl).
+# São ~300 MB e o ffmpeg.exe sozinho passa do limite de 100 MB por arquivo do
+# GitHub. Quem clonar recria em segundos pelo menu [i].
+bin/
+
+# Cache do Python
+__pycache__/
+*.py[cod]
+
+# Sobras de download interrompido
+*.part
+*.tmp

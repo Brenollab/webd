@@ -121,7 +121,7 @@ def header():
     print(f"""
 {RD}{BD}╔══════════════════════════════════════════╗
 ║        YT-DL  —  YouTube Downloader      ║
-║                                {YL}бренолас{RD}  ║
+║                                {YL}{RD}  ║
 ╚══════════════════════════════════════════╝{R}
 {YL}  Pasta de destino: {WT}{DOWNLOADS}{R}
 """)

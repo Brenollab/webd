@@ -74,15 +74,6 @@ UI = {
         "compat_ok":       "Compatível — formato disponível para este vídeo",
         "compat_no":       "Incompatível — formato pode não existir, tentando mesmo assim",
         "compat_titulo":   "Compatibilidade",
-        "cust_titulo_res":    "Resolução do vídeo",
-        "cust_sem_limite":    "Sem limite — melhor disponível",
-        "cust_digitar":       "Personalizada — digitar altura (ex: 1280)",
-        "cust_prompt_altura": "Altura em pixels (ex: 900):",
-        "cust_invalido_num":  "Número inválido.",
-        "cust_titulo_codec":  "Codec de vídeo",
-        "cust_codec_any":     "Qualquer (melhor)",
-        "cust_titulo_cont":   "Container / formato",
-        "personalizado_menu": "Resolução personalizada  (res · codec · formato)",
     },
     "en": {
         "pasta":           "Download folder",
@@ -139,15 +130,6 @@ UI = {
         "compat_ok":       "Compatible — format available for this video",
         "compat_no":       "Incompatible — format may not exist, trying anyway",
         "compat_titulo":   "Compatibility",
-        "cust_titulo_res":    "Video resolution",
-        "cust_sem_limite":    "No limit — best available",
-        "cust_digitar":       "Custom — type height (e.g. 1280)",
-        "cust_prompt_altura": "Height in pixels (e.g. 900):",
-        "cust_invalido_num":  "Invalid number.",
-        "cust_titulo_codec":  "Video codec",
-        "cust_codec_any":     "Any (best)",
-        "cust_titulo_cont":   "Container / format",
-        "personalizado_menu": "Custom resolution  (res · codec · format)",
     },
 }
 
@@ -229,8 +211,6 @@ OPCOES = [
      "fmt":"bestvideo[height<=4320]+bestaudio","ext":"mp4","audio":False,"aq":None,"extra":[],"raw":False,"thumb":False,"subs":False,"chapters":False,"playlist":False},
     {"id":"v3","label":"4K (2160p)",                               "label_en":"4K (2160p)",
      "fmt":"bestvideo[height<=2160]+bestaudio","ext":"mp4","audio":False,"aq":None,"extra":[],"raw":False,"thumb":False,"subs":False,"chapters":False,"playlist":False},
-    {"id":"vq","label":"2K (1440p)",                               "label_en":"2K (1440p)",
-     "fmt":"bestvideo[height<=1440]+bestaudio","ext":"mp4","audio":False,"aq":None,"extra":[],"raw":False,"thumb":False,"subs":False,"chapters":False,"playlist":False},
     {"id":"v4","label":"1080p",                                    "label_en":"1080p",
      "fmt":"bestvideo[height<=1080]+bestaudio","ext":"mp4","audio":False,"aq":None,"extra":[],"raw":False,"thumb":False,"subs":False,"chapters":False,"playlist":False},
     {"id":"v5","label":"720p",                                     "label_en":"720p",
@@ -317,7 +297,7 @@ RECOMENDADOS = [
 ]
 
 SECOES = [
-    ("sec_v", ["v1","v2","v3","vq","v4","v5","v6","v7","v8","v9"]),
+    ("sec_v", ["v1","v2","v3","v4","v5","v6","v7","v8","v9"]),
     ("sec_c", ["c1","c2","c3","c4"]),
     ("sec_k", ["k1","k2","k3"]),
     ("sec_a", ["a1","a2","a3","a4","a5","a6","a7","a8","a9","a0","ab","ac"]),
@@ -333,7 +313,7 @@ def limpar():
 
 def header():
     lang  = "EN" if LINGUA == "en" else "PT"
-    nome  = "бренолас"
+    nome  = ""
     pad   = " " * (42 - 2 - len(f"[{lang}]") - len(nome) - 2)
     print(f"\n{RD}{BD}╔══════════════════════════════════════════╗")
     print(f"║        YT-DL  —  YouTube Downloader      ║")
@@ -351,7 +331,6 @@ def menu_recomendados(mapa):
     for tecla, oid in RECOMENDADOS:
         print(f"  {YL}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
     print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}")
-    print(f"  {YL}{BD}[x]{R}  {WT}{t('personalizado_menu')}{R}")
     print(f"  {YL}{BD}[d]{R}  {WT}{t('dicas')}{R}")
     print(f"  {YL}{BD}[l]{R}  {WT}{t('idioma')}{R}")
     print(f"  {YL}{BD}[p]{R}  {WT}{t('mudar_pasta')}{R}")
@@ -369,7 +348,6 @@ def menu_todos(mapa):
             print(f"  {YL}{BD}[{op['id']:>2}]{R}  {WT}{lbl(op)}{R}")
         print()
     print(f"  {YL}{BD}[ r]{R}  {WT}{t('voltar_rec')}{R}")
-    print(f"  {YL}{BD}[ x]{R}  {WT}{t('personalizado_menu')}{R}")
     print(f"  {YL}{BD}[ d]{R}  {WT}{t('dicas')}{R}")
     print(f"  {YL}{BD}[ l]{R}  {WT}{t('idioma')}{R}")
     print(f"  {YL}{BD}[ p]{R}  {WT}{t('mudar_pasta')}{R}")
@@ -455,96 +433,6 @@ def seletor_modo():
             # input inválido → repete
 
     return {"tipo": tipo, "pausa": pausa}
-
-
-def _menu_escolha(titulo, itens, extra=None):
-    """Mostra um menu simples [tecla] texto e devolve o valor escolhido.
-    'itens' = lista de (tecla, texto, valor). 'extra' = linhas avulsas iguais.
-    Retorna o valor, a string 'voltar' se [v], ou None se inválido (repete)."""
-    while True:
-        limpar()
-        header()
-        print(f"\n  {CY}{BD}{titulo}{R}\n")
-        for tecla, txt, _ in itens:
-            print(f"  {YL}{BD}[{tecla}]{R}  {WT}{txt}{R}")
-        for tecla, txt in (extra or []):
-            print(f"  {YL}{BD}[{tecla}]{R}  {WT}{txt}{R}")
-        print(f"\n  {YL}{BD}[v]{R}  {WT}{t('voltar')}{R}\n")
-        print(f"  {CY}{t('opcao')}:{R} ", end="")
-        raw = input().strip().lower()
-        if raw == "v":
-            return "voltar"
-        achados = [it for it in itens if it[0] == raw]
-        if achados:
-            return achados[0]
-        if extra and raw in [e[0] for e in extra]:
-            return ("__extra__", raw)
-        # inválido → repete
-
-
-def construir_personalizado():
-    """Builder interativo: resolução → codec → container.
-    Monta o seletor do yt-dlp na hora. Retorna um dict de opção pronto,
-    ou None se o usuário voltar em qualquer etapa."""
-
-    RES = [
-        ("1", "8K  (4320p)", 4320), ("2", "4K  (2160p)", 2160),
-        ("3", "2K  (1440p)", 1440), ("4", "1080p", 1080),
-        ("5", "720p", 720),         ("6", "480p", 480),
-        ("7", "360p", 360),         ("8", "240p", 240),
-        ("9", "144p", 144),
-    ]
-    extra = [("0", t("cust_sem_limite")), ("c", t("cust_digitar"))]
-
-    # ── Tela 1: Resolução ──────────────────────────────────────────────
-    while True:
-        r = _menu_escolha(t("cust_titulo_res"), RES, extra)
-        if r == "voltar":
-            return None
-        if isinstance(r, tuple) and r[0] == "__extra__":
-            if r[1] == "0":
-                altura, res_txt = None, "best"
-            else:  # 'c' → digitar
-                print(f"\n  {CY}{t('cust_prompt_altura')}{R} ", end="")
-                val = input().strip()
-                if not (val.isdigit() and int(val) > 0):
-                    print(f"\n  {RD}{t('cust_invalido_num')}{R}")
-                    time.sleep(1)
-                    continue
-                altura, res_txt = int(val), f"{int(val)}p"
-        else:
-            altura, res_txt = r[2], r[1].split()[0]
-        break
-
-    # ── Tela 2: Codec ──────────────────────────────────────────────────
-    COD = [
-        ("1", "AV1", "av01"), ("2", "VP9", "vp9"),
-        ("3", "H.264 / AVC", "avc"), ("4", "HEVC / H.265", "hev"),
-        ("5", t("cust_codec_any"), None),
-    ]
-    c = _menu_escolha(t("cust_titulo_codec"), COD)
-    if c == "voltar":
-        return None
-    codec, cod_txt = c[2], c[1]
-
-    # ── Tela 3: Container ──────────────────────────────────────────────
-    CONT = [("1", "MP4", "mp4"), ("2", "MKV", "mkv"),
-            ("3", "WebM", "webm"), ("4", "MOV", "mov")]
-    k = _menu_escolha(t("cust_titulo_cont"), CONT)
-    if k == "voltar":
-        return None
-    container = k[2]
-
-    # ── Monta o seletor de formato ─────────────────────────────────────
-    h    = f"[height<={altura}]" if altura else ""
-    vc   = f"[vcodec~={codec}]" if codec else ""
-    fmt  = f"bestvideo{h}{vc}+bestaudio/bestvideo{h}+bestaudio"
-    label = f"{res_txt} · {cod_txt} · {container.upper()}"
-    return {
-        "id": "cx", "label": label, "label_en": label,
-        "fmt": fmt, "ext": container, "audio": False, "aq": None, "extra": [],
-        "raw": False, "thumb": False, "subs": False, "chapters": False, "playlist": False,
-    }
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -833,12 +721,6 @@ def main():
                 menu_dicas()
             elif escolha == "t":
                 tela = "todos"
-            elif escolha == "x":
-                op = construir_personalizado()
-                if op:
-                    urls = pedir_urls(op)
-                    if urls:
-                        confirmacao(op, urls)
             elif escolha in mapa_rec:
                 urls = pedir_urls(mapa_rec[escolha])
                 if urls:                          # None ou [] → volta ao menu
@@ -864,12 +746,6 @@ def main():
                 menu_dicas()
             elif escolha == "r":
                 tela = "rec"
-            elif escolha == "x":
-                op = construir_personalizado()
-                if op:
-                    urls = pedir_urls(op)
-                    if urls:
-                        confirmacao(op, urls)
             elif escolha in mapa:
                 urls = pedir_urls(mapa[escolha])
                 if urls:

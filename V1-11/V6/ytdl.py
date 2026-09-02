@@ -27,9 +27,11 @@ UI = {
         "mudar_pasta":     "Mudar pasta de destino",
         "sair":            "Sair",
         "voltar_rec":      "Voltar aos Recomendados",
+        "voltar":          "Voltar",
         "idioma":          "Idioma",
         "opcao":           "Opção",
         "urls_prompt":     "Cole as URLs (uma por linha, Enter em branco para iniciar):",
+        "urls_voltar":     "v  para voltar",
         "nenhuma_url":     "Nenhuma URL informada.",
         "baixando":        "Baixando",
         "concluido":       "Concluído!",
@@ -37,7 +39,7 @@ UI = {
         "ytdlp_missing":   "yt-dlp não encontrado. Rode: pip install yt-dlp",
         "enter_proximo":   "Enter para continuar para o próximo...",
         "enter_menu":      "Enter para voltar ao menu...",
-        "finalizados":     "Todos os downloads finalizados!",
+        "finalizados":     "Downloads finalizados!",
         "sucessos":        "Sucessos",
         "erros":           "Erros",
         "urls_erro":       "URLs com erro:",
@@ -54,7 +56,6 @@ UI = {
         "sec_e":           "  Vídeo — especial",
         "sec_a":           "  Áudio",
         "sec_s":           "  Especial",
-        # modo download
         "modo_titulo":     "Modo de download",
         "modo_solo":       "Solo   — baixa um por vez",
         "modo_multi":      "Multi  — baixa todos ao mesmo tempo",
@@ -63,6 +64,11 @@ UI = {
         "pausa_auto":      "Auto    — sem pausa, sequencial",
         "multi_lancando":  "Lançando downloads em paralelo",
         "multi_aguarde":   "Aguarde — cada ✔ aparece quando concluir...",
+        "conf_formato":    "Formato",
+        "conf_urls":       "URLs",
+        "conf_enter":      "Solo · Manual  (padrão)",
+        "conf_modo":       "Escolher modo",
+        "conf_voltar":     "Voltar",
     },
     "en": {
         "pasta":           "Download folder",
@@ -72,9 +78,11 @@ UI = {
         "mudar_pasta":     "Change download folder",
         "sair":            "Quit",
         "voltar_rec":      "Back to Recommended",
+        "voltar":          "Back",
         "idioma":          "Language",
         "opcao":           "Option",
         "urls_prompt":     "Paste URLs (one per line, blank Enter to start):",
+        "urls_voltar":     "v  to go back",
         "nenhuma_url":     "No URL provided.",
         "baixando":        "Downloading",
         "concluido":       "Done!",
@@ -82,7 +90,7 @@ UI = {
         "ytdlp_missing":   "yt-dlp not found. Run: pip install yt-dlp",
         "enter_proximo":   "Enter to continue to next...",
         "enter_menu":      "Enter to go back to menu...",
-        "finalizados":     "All downloads finished!",
+        "finalizados":     "Downloads finished!",
         "sucessos":        "Successes",
         "erros":           "Errors",
         "urls_erro":       "URLs with error:",
@@ -99,7 +107,6 @@ UI = {
         "sec_e":           "  Video — special",
         "sec_a":           "  Audio",
         "sec_s":           "  Special",
-        # download mode
         "modo_titulo":     "Download mode",
         "modo_solo":       "Solo   — one at a time",
         "modo_multi":      "Multi  — all at once, in parallel",
@@ -108,6 +115,11 @@ UI = {
         "pausa_auto":      "Auto    — no pause, sequential",
         "multi_lancando":  "Launching parallel downloads",
         "multi_aguarde":   "Please wait — each ✔ appears when done...",
+        "conf_formato":    "Format",
+        "conf_urls":       "URLs",
+        "conf_enter":      "Solo · Manual  (default)",
+        "conf_modo":       "Choose mode",
+        "conf_voltar":     "Back",
     },
 }
 
@@ -253,7 +265,7 @@ def limpar():
 
 def header():
     lang  = "EN" if LINGUA == "en" else "PT"
-    nome  = "бренолас"
+    nome  = ""
     pad   = " " * (42 - 2 - len(f"[{lang}]") - len(nome) - 2)
     print(f"\n{RD}{BD}╔══════════════════════════════════════════╗")
     print(f"║        YT-DL  —  YouTube Downloader      ║")
@@ -262,7 +274,7 @@ def header():
     print(f"\n{YL}  {t('pasta')}: {WT}{DOWNLOADS}{R}\n")
 
 
-# ── Menus ──────────────────────────────────────────────────────────────────────
+# ── Menus principais ───────────────────────────────────────────────────────────
 
 def menu_recomendados(mapa):
     limpar()
@@ -298,62 +310,91 @@ def menu_idioma():
     header()
     print(f"\n  {CY}{BD}{t('escolha_idioma')}{R}\n")
     print(f"  {YL}{BD}[1]{R}  {WT}Português (PT-BR){R}")
-    print(f"  {YL}{BD}[2]{R}  {WT}English{R}\n")
+    print(f"  {YL}{BD}[2]{R}  {WT}English{R}")
+    print(f"\n  {YL}{BD}[v]{R}  {WT}{t('voltar')}{R}\n")
     print(f"  {CY}{t('opcao')}:{R} ", end="")
     escolha = input().strip()
     if escolha == "1":
         LINGUA = "pt"
     elif escolha == "2":
         LINGUA = "en"
+    # v ou qualquer outra coisa → só volta
 
 
 def seletor_modo():
-    """Mostra seletor de modo (Solo/Multi) e pausa (Manual/Auto).
-    Retorna dict: {"tipo": "solo"|"multi", "pausa": "manual"|"auto"}"""
+    """Seletor Solo/Multi + Manual/Auto.
+    Retorna {"tipo": "solo"|"multi", "pausa": "manual"|"auto"}
+    ou None se o usuário pressionar [v] para voltar."""
 
     # ── Tela 1: Solo ou Multi ──────────────────────────────────────────────
-    limpar()
-    header()
-    print(f"\n  {CY}{BD}{t('modo_titulo')}{R}\n")
-    print(f"  {YL}{BD}[1]{R}  {WT}{t('modo_solo')}{R}")
-    print(f"  {YL}{BD}[2]{R}  {WT}{t('modo_multi')}{R}\n")
-    print(f"  {CY}{t('opcao')}:{R} ", end="")
-    tipo_raw = input().strip()
-    tipo = "multi" if tipo_raw == "2" else "solo"
+    while True:
+        limpar()
+        header()
+        print(f"\n  {CY}{BD}{t('modo_titulo')}{R}\n")
+        print(f"  {YL}{BD}[1]{R}  {WT}{t('modo_solo')}{R}")
+        print(f"  {YL}{BD}[2]{R}  {WT}{t('modo_multi')}{R}")
+        print(f"\n  {YL}{BD}[v]{R}  {WT}{t('voltar')}{R}\n")
+        print(f"  {CY}{t('opcao')}:{R} ", end="")
+        raw = input().strip().lower()
+
+        if raw == "v":
+            return None          # volta para confirmacao
+        if raw in ("1", "2"):
+            tipo = "multi" if raw == "2" else "solo"
+            break
+        # input inválido → repete
 
     # ── Tela 2: Manual ou Auto (só para Solo) ─────────────────────────────
     pausa = "manual"
     if tipo == "solo":
-        limpar()
-        header()
-        print(f"\n  {CY}{BD}{t('pausa_titulo')}{R}\n")
-        print(f"  {YL}{BD}[1]{R}  {WT}{t('pausa_manual')}{R}")
-        print(f"  {YL}{BD}[2]{R}  {WT}{t('pausa_auto')}{R}\n")
-        print(f"  {CY}{t('opcao')}:{R} ", end="")
-        p = input().strip()
-        pausa = "auto" if p == "2" else "manual"
+        while True:
+            limpar()
+            header()
+            print(f"\n  {CY}{BD}{t('pausa_titulo')}{R}\n")
+            print(f"  {YL}{BD}[1]{R}  {WT}{t('pausa_manual')}{R}")
+            print(f"  {YL}{BD}[2]{R}  {WT}{t('pausa_auto')}{R}")
+            print(f"\n  {YL}{BD}[v]{R}  {WT}{t('voltar')}{R}\n")
+            print(f"  {CY}{t('opcao')}:{R} ", end="")
+            raw2 = input().strip().lower()
+
+            if raw2 == "v":
+                return None      # volta para confirmacao
+            if raw2 in ("1", "2"):
+                pausa = "auto" if raw2 == "2" else "manual"
+                break
+            # input inválido → repete
 
     return {"tipo": tipo, "pausa": pausa}
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-def pedir_urls():
-    print(f"{CY}  {t('urls_prompt')}{R}\n")
+def pedir_urls(op):
+    """Pede URLs ao usuário.
+    Retorna lista de URLs, ou None se o usuário digitar 'v' para voltar."""
+    limpar()
+    header()
+    print(f"{CY}{BD}  {t('conf_formato')}: {WT}{lbl(op)}{R}\n")
+    print(f"{CY}  {t('urls_prompt')}{R}")
+    print(f"  {DM}({t('urls_voltar')}){R}\n")
     urls = []
     while True:
         print(f"  {YL}{BD}[{len(urls) + 1}]{R} ", end="")
         linha = input().strip()
+        if linha.lower() == "v" and not urls:
+            return None          # volta sem URLs
+        if linha.lower() == "v":
+            break                # encerra entrada como Enter em branco
         if not linha:
             break
         urls.append(linha)
-    if not urls:
-        print(f"{RD}  {t('nenhuma_url')}{R}")
-    return urls
+    return urls                  # pode ser [] se não digitou nada
 
 
 def mudar_pasta():
     global DOWNLOADS
+    limpar()
+    header()
     print(f"\n{CY}  {t('nova_pasta')}{R} ", end="")
     nova = input().strip()
     if nova and os.path.isdir(nova):
@@ -364,16 +405,19 @@ def mudar_pasta():
     input(f"\n{YL}  {t('enter_menu')}{R}")
 
 
+# ── Construção do comando yt-dlp ───────────────────────────────────────────────
+
 def _build_cmd(op, url):
-    """Monta a lista de argumentos do yt-dlp para uma URL."""
     saida          = os.path.join(DOWNLOADS, "%(title)s.%(ext)s")
-    saida_playlist = os.path.join(DOWNLOADS, "%(playlist_title)s", "%(playlist_index)02d - %(title)s.%(ext)s")
-    saida_caps     = os.path.join(DOWNLOADS, "%(title)s", "%(section_number)02d - %(section_title)s.%(ext)s")
+    saida_playlist = os.path.join(DOWNLOADS, "%(playlist_title)s",
+                                  "%(playlist_index)02d - %(title)s.%(ext)s")
+    saida_caps     = os.path.join(DOWNLOADS, "%(title)s",
+                                  "%(section_number)02d - %(section_title)s.%(ext)s")
     plflag         = "--yes-playlist" if op["playlist"] else "--no-playlist"
 
     if op["thumb"]:
-        return ["yt-dlp","--write-thumbnail","--skip-download","--convert-thumbnails","jpg",
-                plflag,"-o",saida,url]
+        return ["yt-dlp","--write-thumbnail","--skip-download",
+                "--convert-thumbnails","jpg",plflag,"-o",saida,url]
     if op["subs"]:
         return ["yt-dlp","--write-subs","--write-auto-subs","--skip-download",
                 "--sub-langs","all",plflag,"-o",saida,url]
@@ -381,8 +425,8 @@ def _build_cmd(op, url):
         return ["yt-dlp","-f",op["fmt"],plflag,"-o",saida]+op["extra"]+[url]
     if op["audio"]:
         out = saida_playlist if op["playlist"] else saida
-        return ["yt-dlp","-x","--audio-format",op["ext"],"--audio-quality",op["aq"],
-                plflag,"-o",out]+op["extra"]+[url]
+        return ["yt-dlp","-x","--audio-format",op["ext"],
+                "--audio-quality",op["aq"],plflag,"-o",out]+op["extra"]+[url]
     if op["chapters"]:
         return ["yt-dlp","-f",op["fmt"],"--merge-output-format",op["ext"],
                 "--split-chapters",plflag,"-o",saida_caps]+op["extra"]+[url]
@@ -392,8 +436,8 @@ def _build_cmd(op, url):
 
 
 def baixar_um(op, url, silent=False):
-    """Executa um download. silent=True suprime output (usado no multi)."""
-    cmd    = _build_cmd(op, url)
+    """Executa um download. silent=True suprime output (multi-download)."""
+    cmd     = _build_cmd(op, url)
     devnull = subprocess.DEVNULL if silent else None
     try:
         subprocess.run(cmd, check=True, stdout=devnull, stderr=devnull)
@@ -401,15 +445,17 @@ def baixar_um(op, url, silent=False):
     except subprocess.CalledProcessError:
         return False
     except FileNotFoundError:
-        return None   # yt-dlp não encontrado
+        return None
 
 
 # ── Modos de download ──────────────────────────────────────────────────────────
 
 def _resumo(erros, total):
-    """Imprime resumo final de downloads."""
-    print(f"\n{GR}{BD}  {t('finalizados')}{R}")
-    print(f"  {WT}{t('sucessos')}: {GR}{total - len(erros)}{R}  |  {t('erros')}: {RD}{len(erros)}{R}")
+    limpar()
+    header()
+    print(f"{GR}{BD}  {t('finalizados')}{R}")
+    print(f"  {WT}{t('sucessos')}: {GR}{total - len(erros)}{R}"
+          f"  |  {t('erros')}: {RD}{len(erros)}{R}")
     if erros:
         print(f"\n{RD}  {t('urls_erro')}{R}")
         for url in erros:
@@ -419,7 +465,6 @@ def _resumo(erros, total):
 
 
 def baixar_solo(op, urls, pausa):
-    """Solo: um por vez, com ou sem pausa entre cada."""
     total = len(urls)
     erros = []
 
@@ -444,48 +489,40 @@ def baixar_solo(op, urls, pausa):
         if i < total and pausa == "manual":
             input(f"\n{YL}  {t('enter_proximo')}{R}")
 
-    limpar()
-    header()
     _resumo(erros, total)
 
 
 def baixar_multi(op, urls):
-    """Multi: lança todos via Popen simultaneamente, poll não-bloqueante para status ao vivo."""
     limpar()
     header()
     total = len(urls)
     print(f"{CY}{BD}  {t('multi_lancando')}: {total} URLs{R}")
     print(f"  {DM}{t('multi_aguarde')}{R}\n")
 
-    # Flag para suprimir janela de console extra no Windows
-    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-
-    # Lança TODOS os processos ao mesmo tempo
+    flags     = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     pendentes = []
+
     for url in urls:
         cmd = _build_cmd(op, url)
         try:
-            p = subprocess.Popen(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                creationflags=flags,
-            )
+            p = subprocess.Popen(cmd,
+                                 stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL,
+                                 creationflags=flags)
             pendentes.append((url, p))
         except FileNotFoundError:
             print(f"\n{RD}{BD}  ✘ {t('ytdlp_missing')}{R}")
             input(f"\n{YL}  {t('enter_menu')}{R}")
             return
 
-    # Poll não-bloqueante: mostra ✔/✘ ao vivo conforme cada processo termina
     erros      = []
     concluidos = 0
 
     while pendentes:
         ainda = []
         for url, p in pendentes:
-            ret = p.poll()          # não bloqueia
-            if ret is not None:     # processo terminou
+            ret = p.poll()
+            if ret is not None:
                 concluidos += 1
                 if ret == 0:
                     print(f"  {GR}{BD}[{concluidos}/{total}] ✔{R}  {WT}{url[:65]}{R}")
@@ -496,18 +533,46 @@ def baixar_multi(op, urls):
                 ainda.append((url, p))
         pendentes = ainda
         if pendentes:
-            time.sleep(0.5)         # espera 500ms antes do próximo poll
+            time.sleep(0.5)
 
     _resumo(erros, total)
 
 
-def iniciar_download(op, urls):
-    """Chama o seletor de modo e despacha para solo ou multi."""
-    modo = seletor_modo()
-    if modo["tipo"] == "multi":
-        baixar_multi(op, urls)
-    else:
-        baixar_solo(op, urls, modo["pausa"])
+def confirmacao(op, urls):
+    """Tela de confirmação antes de baixar.
+    Enter = Solo Manual (padrão). [m] = escolher modo. [v] = voltar."""
+    while True:
+        limpar()
+        header()
+        print(f"{CY}{BD}  {t('conf_formato')}: {WT}{lbl(op)}{R}\n")
+        print(f"{YL}  {t('conf_urls')} ({len(urls)}):{R}")
+        for i, url in enumerate(urls, 1):
+            trunc = url if len(url) <= 62 else url[:59] + "..."
+            print(f"  {DM}[{i}]{R}  {WT}{trunc}{R}")
+
+        print(f"\n  {GR}{BD}[Enter]{R}  {WT}{t('conf_enter')}{R}")
+        print(f"  {YL}{BD}[m]{R}     {WT}{t('conf_modo')}{R}")
+        print(f"  {YL}{BD}[v]{R}     {WT}{t('conf_voltar')}{R}\n")
+        print(f"{CY}  {t('opcao')}:{R} ", end="")
+        escolha = input().strip().lower()
+
+        if escolha == "":
+            baixar_solo(op, urls, "manual")
+            return
+        elif escolha == "m":
+            modo = seletor_modo()
+            if modo is None:
+                continue         # usuário voltou do seletor → mostra confirmacao de novo
+            if modo["tipo"] == "multi":
+                baixar_multi(op, urls)
+            else:
+                baixar_solo(op, urls, modo["pausa"])
+            return
+        elif escolha == "v":
+            return               # volta ao menu
+        else:
+            print(f"\n  {RD}{t('invalido')}{R}")
+            time.sleep(0.8)
 
 
 # ── Loop principal ─────────────────────────────────────────────────────────────
@@ -524,7 +589,9 @@ def main():
             escolha = input().strip().lower()
 
             if escolha == "q":
-                limpar(); print(f"{GR}  {t('sair')}!{R}\n"); sys.exit(0)
+                limpar()
+                print(f"{GR}  {t('sair')}!{R}\n")
+                sys.exit(0)
             elif escolha == "p":
                 mudar_pasta()
             elif escolha == "l":
@@ -532,12 +599,12 @@ def main():
             elif escolha == "t":
                 tela = "todos"
             elif escolha in mapa_rec:
-                urls = pedir_urls()
-                if urls:
-                    iniciar_download(mapa_rec[escolha], urls)
+                urls = pedir_urls(mapa_rec[escolha])
+                if urls:                          # None ou [] → volta ao menu
+                    confirmacao(mapa_rec[escolha], urls)
             else:
                 print(f"{RD}  {t('invalido')}{R}")
-                import time; time.sleep(1)
+                time.sleep(1)
 
         else:
             menu_todos(mapa)
@@ -545,7 +612,9 @@ def main():
             escolha = input().strip().lower()
 
             if escolha == "q":
-                limpar(); print(f"{GR}  {t('sair')}!{R}\n"); sys.exit(0)
+                limpar()
+                print(f"{GR}  {t('sair')}!{R}\n")
+                sys.exit(0)
             elif escolha == "p":
                 mudar_pasta()
             elif escolha == "l":
@@ -553,12 +622,12 @@ def main():
             elif escolha == "r":
                 tela = "rec"
             elif escolha in mapa:
-                urls = pedir_urls()
+                urls = pedir_urls(mapa[escolha])
                 if urls:
-                    iniciar_download(mapa[escolha], urls)
+                    confirmacao(mapa[escolha], urls)
             else:
                 print(f"{RD}  {t('invalido')}{R}")
-                import time; time.sleep(1)
+                time.sleep(1)
 
 
 if __name__ == "__main__":
