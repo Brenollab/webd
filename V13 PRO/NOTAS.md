@@ -1,4 +1,4 @@
-# Notas do ytdl.py
+# Notas do downloader.py
 
 Tudo que era comentário e docstring dentro do código. O `.py` tem só código; a
 explicação de cada pedaço está aqui.
