@@ -91,12 +91,15 @@ UI = {
         "sec_a":                 "  Áudio",
         "sec_s":                 "  Especial",
         "sec_t":                 "  Transcrição  (YouTube)",
-        "extras_menu":           "Formatos raros",
-        "extras_sub":            "quase ninguém usa, mas está aqui",
-        "extras_prefixos":       "Todos começam com e:  e1, e2, ea, eb...",
+        "extras_menu":           "Pouco usados",
+        "extras_sub":            "formatos que quase ninguém pede, mas estão aqui",
+        "extras_prefixos":       "Digite o código igual ao da tela [t]:  e1, ea, v2, a5, k3, c2...",
         "voltar_todos":          "Voltar a todos os formatos",
         "sec_ev":                "  Vídeo — casos específicos",
-        "sec_ek":                "  Containers raros",
+        "sec_ek":                "  Containers legados",
+        "sec_xv":                "  Vídeo — qualidades extremas",
+        "sec_xk":                "  Container e codec",
+        "sec_xa":                "  Áudio — pouco usados",
         "sec_et":                "  Capa e legendas",
         "sec_em":                "  Texto e metadados",
         "modo_titulo":           "Modo de download",
@@ -242,12 +245,15 @@ UI = {
         "sec_a":                 "  Audio",
         "sec_s":                 "  Special",
         "sec_t":                 "  Transcript  (YouTube)",
-        "extras_menu":           "Rare formats",
-        "extras_sub":            "hardly anyone uses these, but here they are",
-        "extras_prefixos":       "They all start with e:  e1, e2, ea, eb...",
+        "extras_menu":           "Rarely used",
+        "extras_sub":            "formats hardly anyone asks for, but they are here",
+        "extras_prefixos":       "Type the same code as in [t]:  e1, ea, v2, a5, k3, c2...",
         "voltar_todos":          "Back to all formats",
         "sec_ev":                "  Video — specific cases",
-        "sec_ek":                "  Rare containers",
+        "sec_ek":                "  Legacy containers",
+        "sec_xv":                "  Video — extreme qualities",
+        "sec_xk":                "  Container and codec",
+        "sec_xa":                "  Audio — rarely used",
         "sec_et":                "  Thumbnail and subtitles",
         "sec_em":                "  Text and metadata",
         "modo_titulo":           "Download mode",
@@ -370,7 +376,7 @@ DICAS = {
             "3. Enter baixa um por vez · [m] escolhe Solo ou Multi (juntos).",
         ]),
         ("Teclas", [
-            "[t] todos os {formatos} formatos · [e] {extras} raros · [g] galeria",
+            "[t] todos os {formatos} formatos · [e] {extras} pouco usados · [g] galeria",
             "[x] montar formato (resolução, codec, fps, container)",
             "[c] transcrição · [w] sites · [i] instalar · [l] idioma · [p] pasta",
             "Prefixos do [t]: v qualidade · a áudio · k container · c codec",
@@ -405,7 +411,7 @@ DICAS = {
             "3. Enter downloads one at a time · [m] picks Solo or Multi (together).",
         ]),
         ("Keys", [
-            "[t] all {formatos} formats · [e] {extras} rare · [g] gallery ({galeria})",
+            "[t] all {formatos} formats · [e] {extras} rarely used · [g] gallery",
             "[x] build a format (resolution, codec, fps, container)",
             "[c] transcript · [w] sites · [i] install · [l] language · [p] folder",
             "[t] prefixes: v quality · a audio · k container · c codec",
@@ -1370,11 +1376,11 @@ RECOMENDADOS = [
 ]
 
 SECOES = [
-    ("sec_v", ["v1","v2","v3","v4","v5","v6","v7","v8","v9","v0"]),
-    ("sec_a", ["a1","a2","a3","a4","a5","a6","a7","a8","a9","a0","ab","ac","ad"]),
-    ("sec_k", ["k1","k2","k3"]),
-    ("sec_c", ["c1","c2","c3","c4"]),
-    ("sec_s", ["s1","s2","s3","s4","s5","s6","s7"]),
+    ("sec_v", ["v1","v3","v4","v5","v6","v7","v8"]),
+    ("sec_a", ["a1","a2","a6","a8","a9","ab","ac"]),
+    ("sec_k", ["k1","k2"]),
+    ("sec_c", ["c1"]),
+    ("sec_s", ["s1","s2","s3","s4","s5","s6"]),
     ("sec_t", ["t1","t2","t3","t4","t5","t6"]),
 ]
 
@@ -1383,7 +1389,13 @@ SECOES_EXTRA = [
     ("sec_ek", ["e6","e7","e8","e9","e0"]),
     ("sec_et", ["ea","eb","ec","ed","ee","ef"]),
     ("sec_em", ["eg","eh","ei","ej"]),
+    ("sec_xv", ["v2","v9","v0","s7"]),
+    ("sec_xk", ["k3","c2","c3","c4"]),
+    ("sec_xa", ["a3","a4","a5","a7","a0","ad"]),
 ]
+
+N_FORMATOS = sum(len(ids) for _, ids in SECOES)
+N_EXTRAS   = sum(len(ids) for _, ids in SECOES_EXTRA)
 
 
 def lbl(op):
@@ -1467,7 +1479,7 @@ def menu_recomendados(mapa):
     print(_legenda() + "\n")
     for tecla, oid in RECOMENDADOS:
         print(f"  {_cor_op(mapa[oid])}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
-    print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}  {DM}({len(OPCOES)}){R}")
+    print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}  {DM}({N_FORMATOS}){R}")
     print(f"  {YL}{BD}[g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)}) {t('galeria_sub')}{R}")
     print(f"  {YL}{BD}[x]{R}  {WT}{t('personalizado_menu')}{R}")
     print(f"  {YL}{BD}[c]{R}  {WT}{t('transc_menu')}{R}")
@@ -1521,7 +1533,7 @@ def menu_todos(mapa):
     print(f"{DM}  {t('prefixos')}{R}")
     print(_legenda() + "\n")
     _imprime_secoes(mapa, SECOES)
-    print(f"  {YL}{BD}[ e]{R}  {WT}{t('extras_menu')}{R}  {DM}({len(EXTRAS)})  {t('extras_sub')}{R}")
+    print(f"  {YL}{BD}[ e]{R}  {WT}{t('extras_menu')}{R}  {DM}({N_EXTRAS})  {t('extras_sub')}{R}")
     print(f"  {YL}{BD}[ g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)})  {t('galeria_sub')}{R}")
     print(f"  {YL}{BD}[ r]{R}  {WT}{t('voltar_rec')}{R}")
     print(f"  {YL}{BD}[ x]{R}  {WT}{t('personalizado_menu')}{R}")
@@ -1589,7 +1601,7 @@ def menu_dicas():
         header()
         titulo = "  💡 Dicas de uso" if LINGUA == "pt" else "  💡 Tips & Help"
         print(f"{YL}{BD}{titulo}{R}\n")
-        numeros = {"formatos": len(OPCOES), "extras": len(EXTRAS),
+        numeros = {"formatos": N_FORMATOS, "extras": N_EXTRAS,
                    "galeria": len(GALERIA), "sites": TOTAL_SITES,
                    "sites_img": TOTAL_SITES_GDL}
         for secao, linhas in DICAS[LINGUA]:
@@ -2405,7 +2417,7 @@ def main():
         else:
             menu_extras(mapa)
             print(f"{CY}  {t('opcao')}:{R} ", end="", flush=True)
-            escolha = tecla_menu(prefixos="e")
+            escolha = tecla_menu(prefixos="evcksa")
 
             if not escolha:
                 continue

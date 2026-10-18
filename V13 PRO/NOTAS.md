@@ -539,3 +539,14 @@ que o nome não entrega. O contador do menu (`TOTAL_SITES`) já desconta os ocul
 Como a lista de sites vem do yt-dlp/gallery-dl instalados, site novo é classificado
 só pelo nome — se um escapar, adiciona em `ADULTOS_EXTRA`.
 Cuidado com o regex: `sex` casava dentro de `ParamountPressExpress`; por isso é `(?<!s)sex`.
+
+### Pouco usados (`[e]`, antes "Formatos raros")
+
+Para a tela `[t]` não ficar com 64 linhas, os formatos que quase ninguém pede saíram dela
+e foram para `[e]`. **Nada foi apagado:** os códigos continuam os mesmos (`v2`, `a5`, `k3`,
+`c2`...) e funcionam digitados em qualquer uma das duas telas.
+
+Saíram do `[t]`: `v2` `v9` `v0` `s7` (qualidades extremas) · `k3` `c2` `c3` `c4`
+(container e codec) · `a3` `a4` `a5` `a7` `a0` `ad` (áudio). Para mudar o que fica onde,
+é só mexer em `SECOES` e `SECOES_EXTRA`; as contagens do menu (`N_FORMATOS`, `N_EXTRAS`)
+são calculadas dali.
