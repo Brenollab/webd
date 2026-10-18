@@ -137,6 +137,8 @@ UI = {
         "transc_so":             "Só a transcrição  (numa pasta)",
         "transc_video":          "Vídeo + transcrição  (na mesma pasta)",
         "transc_tipo":           "Tipo do arquivo de texto",
+        "transc_amostra":        "[00:00:00] texto",
+        "cust_max":              "máx.",
         "leg_v":                 "vídeo",
         "leg_a":                 "áudio",
         "leg_o":                 "texto / imagem",
@@ -286,6 +288,8 @@ UI = {
         "transc_so":             "Transcript only  (in a folder)",
         "transc_video":          "Video + transcript  (same folder)",
         "transc_tipo":           "Text file type",
+        "transc_amostra":        "[00:00:00] text",
+        "cust_max":              "max",
         "leg_v":                 "video",
         "leg_a":                 "audio",
         "leg_o":                 "text / image",
@@ -1809,8 +1813,9 @@ def construir_transcricao(mapa):
     if not isinstance(escolha, tuple):
         return None
     modo = escolha[2]
-    TIPOS = [("1", "MD   [00:00:00] texto", "md"),
-             ("2", "TXT  [00:00:00] texto", "txt"),
+    amostra = t("transc_amostra")
+    TIPOS = [("1", f"MD   {amostra}", "md"),
+             ("2", f"TXT  {amostra}", "txt"),
              ("3", "JSON", "json")]
     escolha = _menu_escolha(t("transc_tipo"), TIPOS)
     if not isinstance(escolha, tuple):
@@ -1833,7 +1838,7 @@ def construir_personalizado():
     if escolha[0] == "__extra__":
         altura, res_txt = None, ""
     else:
-        altura, res_txt = escolha[2], escolha[1].split()[0] + " máx."
+        altura, res_txt = escolha[2], escolha[1].split()[0] + " " + t("cust_max")
 
     COD = [
         ("1", "H.264 / AVC", "avc"), ("2", "AV1", "av01"),
