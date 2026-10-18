@@ -33,7 +33,7 @@ instalar nada: ele mesmo baixa as ferramentas de que precisa.
 Precisa de **Python 3.8+**. Só isso.
 
 ```bash
-python "V12 FINAL/ytdl.py"
+python "V13 FINAL/ytdl.py"
 ```
 
 Na primeira vez, aperte **`[i]`** e depois **`[4]`**. Ele baixa sozinho o
@@ -108,12 +108,12 @@ igual — só a aba `[g]` fica indisponível.
 ## Estrutura
 
 ```
-V12 FINAL/
+V13 FINAL/
   ytdl.py        o programa
   NOTAS.md       como o código funciona por dentro
   bin/           ferramentas baixadas (fora do repositório)
 
-V1-11/           versões anteriores, para histórico
+V1-12/           versões anteriores, para histórico
 outros/          colinha de comandos yt-dlp e requisitos
 ```
 
