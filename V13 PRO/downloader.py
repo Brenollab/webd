@@ -132,6 +132,17 @@ UI = {
         "sites_total":           "sites",
         "sites_pagina":          "Página",
         "sites_nav":             "[Enter] próxima  ·  [p] anterior  ·  [/texto] filtrar  ·  [v] voltar",
+        "transc_menu":           "Transcrição  (só o texto ou vídeo + texto)",
+        "transc_oq":             "Transcrição — o que baixar?",
+        "transc_so":             "Só a transcrição  (numa pasta)",
+        "transc_video":          "Vídeo + transcrição  (na mesma pasta)",
+        "transc_tipo":           "Tipo do arquivo de texto",
+        "leg_v":                 "vídeo",
+        "leg_a":                 "áudio",
+        "leg_o":                 "texto / imagem",
+        "sites_ocultos":         "[o] ocultos",
+        "sites_ocultos_volta":   "[o] lista normal",
+        "sites_ocultos_titulo":  "ocultos",
         "sites_nenhum":          "Nenhum site encontrado para esse filtro.",
         "sites_filtro":          "Filtro",
         "sites_fonte_yt":        "lista lida do",
@@ -270,6 +281,17 @@ UI = {
         "sites_total":           "sites",
         "sites_pagina":          "Page",
         "sites_nav":             "[Enter] next  ·  [p] prev  ·  [/text] filter  ·  [v] back",
+        "transc_menu":           "Transcript  (text only or video + text)",
+        "transc_oq":             "Transcript — what to download?",
+        "transc_so":             "Transcript only  (in a folder)",
+        "transc_video":          "Video + transcript  (same folder)",
+        "transc_tipo":           "Text file type",
+        "leg_v":                 "video",
+        "leg_a":                 "audio",
+        "leg_o":                 "text / image",
+        "sites_ocultos":         "[o] hidden",
+        "sites_ocultos_volta":   "[o] main list",
+        "sites_ocultos_titulo":  "hidden",
         "sites_nenhum":          "No site found for that filter.",
         "sites_filtro":          "Filter",
         "sites_fonte_yt":        "list read from",
@@ -333,95 +355,73 @@ UI = {
 
 DICAS = {
     "pt": [
-        ("Navegação", [
-            "[t]   Ver todos os {formatos} formatos disponíveis",
-            "[e]   Dentro do [t]: mais {extras} formatos raros",
-            "[g]   Imagens e galerias ({galeria}) — precisa do gallery-dl",
-            "[x]   Combinar formato na hora (resolução, codec, fps...)",
-            "[l]   Trocar idioma  PT ↔ EN",
-            "[p]   Mudar a pasta de destino dos downloads",
-            "[v]   Voltar em qualquer tela",
+        ("Cores", [
+            "vermelho = vídeo · verde = áudio · ciano = texto ou imagem",
+            "(transcrição, legenda, capa, metadados, galeria)",
         ]),
-        ("Downloads", [
-            "Enter direto  →  Solo Manual (padrão, mais rápido de iniciar)",
-            "[m]           →  Escolher modo Solo ou Multi antes de baixar",
-            "Multi         →  Baixa todos os links ao mesmo tempo em paralelo",
-            "Digitar 'v'   →  Cancela a entrada de URLs e volta ao menu",
+        ("Como baixar", [
+            "1. Aperte a tecla do formato.",
+            "2. Cole as URLs, uma por linha. Enter em branco começa.",
+            "   [c] confere se as URLs servem · [v] volta.",
+            "3. Enter baixa um por vez · [m] escolhe Solo ou Multi (juntos).",
         ]),
-        ("Sites suportados", [
-            "YouTube, TikTok, Instagram, Twitter/X, Twitch, Facebook,",
-            "SoundCloud, Vimeo, Reddit, Dailymotion — {sites} sites no total.",
-            "Se toca no browser, o yt-dlp provavelmente baixa.",
-            "Netflix, Spotify e serviços com DRM não funcionam.",
+        ("Teclas", [
+            "[t] todos os {formatos} formatos · [e] {extras} raros · [g] galeria",
+            "[x] montar formato (resolução, codec, fps, container)",
+            "[c] transcrição · [w] sites · [i] instalar · [l] idioma · [p] pasta",
+            "Prefixos do [t]: v qualidade · a áudio · k container · c codec",
+            "s especial (playlist, capa, legenda) · t transcrição",
         ]),
-        ("Formatos especiais", [
-            "[s1]  Baixa playlist inteira no melhor formato de vídeo",
-            "[s2]  Baixa playlist inteira em MP3",
-            "[ab]  MP3 com capa do álbum (album art) embutida",
-            "[ac]  Áudio original sem conversão (opus/m4a, menor tamanho)",
-            "[e6]  GIF animado  ·  [e3] sem trechos patrocinados",
+        ("Transcrição  [c]", [
+            "1ª pergunta: só a transcrição ou vídeo + transcrição.",
+            "2ª pergunta: MD, TXT ou JSON. Tudo vai numa pasta com o nome do vídeo.",
+            "Linha: [HH:MM:SS] texto. Um arquivo por idioma (PT/EN); iguais viram um.",
+            "Só YouTube. Sem legenda dá ✘, sem criar arquivo vazio.",
         ]),
-        ("Combinar formato  [x]", [
-            "4 perguntas: resolução máx. → codec → fps mín. → container.",
-            "São 600 combinações; a lista fixa do [t] tem {formatos}.",
-            "Ex.: 4K em AV1 dentro de MKV  ·  1080p em H.264 a 60fps",
-            "QUANDO USAR: só quando a combinação que você quer não está",
-            "no [t]. Para 1080p, MP3 ou 4K use os Recomendados — é 1 tecla.",
-            "Não existindo a combinação exata no vídeo, ele cai no melhor",
-            "daquela resolução em vez de dar erro.",
+        ("Sites  [w]", [
+            "{sites} sites. Se toca no navegador, o yt-dlp provavelmente baixa.",
+            "Netflix, Spotify e DRM não funcionam.",
+            "Na lista: Enter próxima · p anterior · /texto filtra.",
+            "[o] abre os ocultos (conteúdo adulto), fora da lista normal.",
         ]),
-        ("Dependências necessárias", [
-            "[i]  Baixa tudo automático aqui  ← SEM precisar de pip!",
-            "yt-dlp      → motor obrigatório para vídeo e áudio",
-            "ffmpeg      → necessário para converter/juntar formatos",
-            "gallery-dl  → OPCIONAL, só para a aba [g] de imagens",
-            "Alternativa manual: pip install -U yt-dlp gallery-dl",
+        ("Ferramentas  [i]", [
+            "yt-dlp obrigatório · ffmpeg converte e junta · gallery-dl só p/ [g].",
+            "O [i] baixa tudo em bin/, sem pip e sem admin.",
         ]),
     ],
     "en": [
-        ("Navigation", [
-            "[t]   See all {formatos} available formats",
-            "[e]   Inside [t]: {extras} more rare formats",
-            "[g]   Images and galleries ({galeria}) — needs gallery-dl",
-            "[x]   Build a format on the spot (resolution, codec, fps...)",
-            "[l]   Switch language  PT ↔ EN",
-            "[p]   Change the download destination folder",
-            "[v]   Go back from any screen",
+        ("Colors", [
+            "red = video · green = audio · cyan = text or image",
+            "(transcript, subtitles, thumbnail, metadata, gallery)",
         ]),
-        ("Downloads", [
-            "Press Enter  →  Solo Manual (default, fastest to start)",
-            "[m]          →  Choose Solo or Multi mode before downloading",
-            "Multi        →  Downloads all links simultaneously in parallel",
-            "Type 'v'     →  Cancel URL entry and go back to menu",
+        ("How to download", [
+            "1. Press the format key.",
+            "2. Paste the URLs, one per line. A blank Enter starts.",
+            "   [c] checks the URLs fit · [v] goes back.",
+            "3. Enter downloads one at a time · [m] picks Solo or Multi (together).",
         ]),
-        ("Supported sites", [
-            "YouTube, TikTok, Instagram, Twitter/X, Twitch, Facebook,",
-            "SoundCloud, Vimeo, Reddit, Dailymotion — {sites} sites in total.",
-            "If it plays in the browser, yt-dlp can probably download it.",
-            "Netflix, Spotify and DRM-protected services do NOT work.",
+        ("Keys", [
+            "[t] all {formatos} formats · [e] {extras} rare · [g] gallery ({galeria})",
+            "[x] build a format (resolution, codec, fps, container)",
+            "[c] transcript · [w] sites · [i] install · [l] language · [p] folder",
+            "[t] prefixes: v quality · a audio · k container · c codec",
+            "s special (playlist, thumbnail, subtitles) · t transcript",
         ]),
-        ("Special formats", [
-            "[s1]  Downloads entire playlist in best video format",
-            "[s2]  Downloads entire playlist as MP3",
-            "[ab]  MP3 with embedded album art thumbnail",
-            "[ac]  Original audio without conversion (opus/m4a, smaller size)",
-            "[e6]  Animated GIF  ·  [e3] no sponsored segments",
+        ("Transcript  [c]", [
+            "Question 1: transcript only, or video + transcript.",
+            "Question 2: MD, TXT or JSON. All goes in a folder named after the video.",
+            "Line: [HH:MM:SS] text. One file per language (PT/EN); identical ones merge.",
+            "YouTube only. No captions gives ✘, no empty file.",
         ]),
-        ("Combine format  [x]", [
-            "4 questions: max resolution → codec → min fps → container.",
-            "That is 600 combinations; the fixed [t] list has {formatos}.",
-            "E.g.: 4K in AV1 inside MKV  ·  1080p in H.264 at 60fps",
-            "WHEN TO USE: only when the combination you want is not in",
-            "[t]. For 1080p, MP3 or 4K use Recommended — it is one key.",
-            "If the exact combination is not in the video, it falls back",
-            "to the best at that resolution instead of failing.",
+        ("Sites  [w]", [
+            "{sites} sites. If it plays in the browser, yt-dlp can probably get it.",
+            "Netflix, Spotify and DRM do not work.",
+            "In the list: Enter next · p previous · /text filters.",
+            "[o] opens the hidden ones (adult content), apart from the main list.",
         ]),
-        ("Requirements", [
-            "[i]  Downloads everything here automatically  ← NO pip needed!",
-            "yt-dlp      → required engine for video and audio",
-            "ffmpeg      → required to convert/merge formats",
-            "gallery-dl  → OPTIONAL, only for the [g] images tab",
-            "Manual alternative: pip install -U yt-dlp gallery-dl",
+        ("Tools  [i]", [
+            "yt-dlp required · ffmpeg converts and merges · gallery-dl only for [g].",
+            "[i] downloads everything to bin/, no pip, no admin.",
         ]),
     ],
 }
@@ -657,7 +657,23 @@ SITES_RAW = """
     zoom zoom:clips Zype
 """
 
-TOTAL_SITES = len(SITES_RAW.split())
+ADULTOS_RE = re.compile(
+    "porn|xxx|hentai|xvideos|xnxx|xham|fap|rule34|nsfw|redtube|youporn|spankbang|"
+    "(?<!s)sex|nuvid|slutload|tnaflix|naked|nude|lewd|beeg|nubiles|manyvids|chaturbate|"
+    "stripchat|bongacams|camsoda|cam4|erome|eroprofile|erocast|eporner", re.I)
+ADULTOS_EXTRA = frozenset(
+    "drtuber empflix fux peekvids thisvid thisvidmember thisvidplaylist youjizz "
+    "noodlemagazine e621 exhentai motherless luscious redgifs 8muses hitomi nozomi "
+    "yiffverse yourlesbians wikifeet girlswithmuscle vipergirls xasiat leakgallery "
+    "girlsreleased sizebooru realbooru".split())
+
+
+def _adulto(nome):
+    n = nome.lower().split(":")[0].replace(" ", "")
+    return n in ADULTOS_EXTRA or bool(ADULTOS_RE.search(n))
+
+
+TOTAL_SITES = sum(not _adulto(n.replace("~", " ")) for n in SITES_RAW.split())
 
 SITES_GDL_VERSAO = "1.31.10"
 SITES_GDL_RAW = """
@@ -688,7 +704,7 @@ SITES_GDL_RAW = """
     whyp wikiart wikifeet xasiat xfolio xhamster xvideos yiffverse yourlesbians ytdl zerochan
 """
 
-TOTAL_SITES_GDL = len(SITES_GDL_RAW.split())
+TOTAL_SITES_GDL = sum(not _adulto(n) for n in SITES_GDL_RAW.split())
 
 
 def t(key):
@@ -1369,6 +1385,18 @@ SECOES_EXTRA = [
 def lbl(op):
     return op["label_en"] if LINGUA == "en" else op["label"]
 
+
+def _cor_op(op):
+    if op["motor"] == "gallery" or op["thumb"] or op["subs"] or op["meta"]:
+        return CY
+    if op["audio"] or (op["fmt"] or "").startswith("bestaudio"):
+        return GR
+    return RD
+
+
+def _legenda():
+    return f"  {RD}■ {t('leg_v')}   {GR}■ {t('leg_a')}   {CY}■ {t('leg_o')}{R}"
+
 def limpar():
     os.system("cls" if os.name == "nt" else "clear")
 
@@ -1431,12 +1459,14 @@ def header():
 def menu_recomendados(mapa):
     limpar()
     header()
-    print(f"{YL}{BD}  {t('recomendados')}{R}  {DM}{t('rec_sub')}{R}\n")
+    print(f"{YL}{BD}  {t('recomendados')}{R}  {DM}{t('rec_sub')}{R}")
+    print(_legenda() + "\n")
     for tecla, oid in RECOMENDADOS:
-        print(f"  {YL}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
+        print(f"  {_cor_op(mapa[oid])}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
     print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}  {DM}({len(OPCOES)}){R}")
     print(f"  {YL}{BD}[g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)}) {t('galeria_sub')}{R}")
     print(f"  {YL}{BD}[x]{R}  {WT}{t('personalizado_menu')}{R}")
+    print(f"  {YL}{BD}[c]{R}  {WT}{t('transc_menu')}{R}")
     print(f"  {YL}{BD}[w]{R}  {WT}{t('sites_menu')}{R}  {DM}({TOTAL_SITES}){R}")
     print(f"  {YL}{BD}[i]{R}  {WT}{t('dep_menu')}{R}  {_status_deps_curto()}")
     print(f"  {YL}{BD}[d]{R}  {WT}{t('dicas')}{R}")
@@ -1457,7 +1487,7 @@ def _bloco_secao(mapa, sec_key, ids):
     linhas = [f"{MG}{BD}{t(sec_key)}{R}"]
     for oid in ids:
         op = mapa[oid]
-        linhas.append(f"  {YL}{BD}[{op['id']:>2}]{R}  {WT}{lbl(op)}{R}")
+        linhas.append(f"  {_cor_op(op)}{BD}[{op['id']:>2}]{R}  {WT}{lbl(op)}{R}")
     return linhas
 
 
@@ -1484,7 +1514,8 @@ def _imprime_secoes(mapa, secoes):
 def menu_todos(mapa):
     limpar()
     header()
-    print(f"{DM}  {t('prefixos')}{R}\n")
+    print(f"{DM}  {t('prefixos')}{R}")
+    print(_legenda() + "\n")
     _imprime_secoes(mapa, SECOES)
     print(f"  {YL}{BD}[ e]{R}  {WT}{t('extras_menu')}{R}  {DM}({len(EXTRAS)})  {t('extras_sub')}{R}")
     print(f"  {YL}{BD}[ g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)})  {t('galeria_sub')}{R}")
@@ -1502,7 +1533,8 @@ def menu_extras(mapa):
     limpar()
     header()
     print(f"{YL}{BD}  {t('extras_menu')}{R}  {DM}{t('extras_sub')}{R}")
-    print(f"{DM}  {t('extras_prefixos')}{R}\n")
+    print(f"{DM}  {t('extras_prefixos')}{R}")
+    print(_legenda() + "\n")
     _imprime_secoes(mapa, SECOES_EXTRA)
     print(f"  {YL}{BD}[ t]{R}  {WT}{t('voltar_todos')}{R}")
     print(f"  {YL}{BD}[ r]{R}  {WT}{t('voltar_rec')}{R}")
@@ -1558,7 +1590,6 @@ def menu_dicas():
                    "sites_img": TOTAL_SITES_GDL}
         for secao, linhas in DICAS[LINGUA]:
             print(f"{MG}{BD}  {secao}{R}")
-            print(f"  {DM}{'─' * 42}{R}")
             for linha in linhas:
                 if "{" in linha:
                     try:
@@ -1653,17 +1684,24 @@ def menu_sites(motor="ytdlp"):
     fonte = (f"{t('sites_fonte_yt')} {prog}" if ao_vivo
              else f"{t('sites_fonte_emb')} {prog} {versao}")
 
+    normais = [s for s in sites if not _adulto(s)]
+    ocultos = [s for s in sites if _adulto(s)]
+    oculto  = False
     POR_PAG, COLS, LARG = 30, 3, 25
     filtro, pag = "", 0
     while True:
-        base = [s for s in sites if filtro.lower() in s.lower()] if filtro else sites
+        lista = ocultos if oculto else normais
+        base = [s for s in lista if filtro.lower() in s.lower()] if filtro else lista
         total   = len(base)
         paginas = max(1, (total + POR_PAG - 1) // POR_PAG)
         pag     = max(0, min(pag, paginas - 1))
 
         limpar()
         header()
-        cab = f"{MG}{BD}  {titulo}{R}  {DM}({total} {t('sites_total')}){R}"
+        cab = f"{MG}{BD}  {titulo}{R}"
+        if oculto:
+            cab += f"  {DM}· {t('sites_ocultos_titulo')}{R}"
+        cab += f"  {DM}({total} {t('sites_total')}){R}"
         if filtro:
             cab += f"  {DM}·{R}  {DM}{t('sites_filtro')}: {WT}{filtro}{R}"
         print(cab)
@@ -1687,7 +1725,8 @@ def menu_sites(motor="ytdlp"):
             print()
 
         print(f"  {DM}{t('sites_pagina')} {pag + 1}/{paginas}{R}")
-        print(f"  {YL}{t('sites_nav')}{R}\n")
+        print(f"  {YL}{t('sites_nav')}{R}")
+        print(f"  {DM}{t('sites_ocultos_volta' if oculto else 'sites_ocultos')}{R}\n")
         print(f"  {CY}{t('opcao')}:{R} ", end="", flush=True)
         ch = _getch(setas=True)
         if ch in ("v", "V"):
@@ -1697,6 +1736,8 @@ def menu_sites(motor="ytdlp"):
             pag = (pag + 1) % paginas
         elif ch in ("p", "P"):
             pag = (pag - 1) % paginas
+        elif ch in ("o", "O"):
+            oculto, filtro, pag = not oculto, "", 0
         elif ch == "/":
             print("/", end="", flush=True)
             filtro, pag = input().strip(), 0
@@ -1760,6 +1801,22 @@ def _menu_escolha(titulo, itens, extra=None):
             return achados[0]
         if extra and raw in [e[0] for e in extra]:
             return ("__extra__", raw)
+
+
+def construir_transcricao(mapa):
+    MODOS = [("1", t("transc_so"), "so"), ("2", t("transc_video"), "video")]
+    escolha = _menu_escolha(t("transc_oq"), MODOS)
+    if not isinstance(escolha, tuple):
+        return None
+    modo = escolha[2]
+    TIPOS = [("1", "MD   [00:00:00] texto", "md"),
+             ("2", "TXT  [00:00:00] texto", "txt"),
+             ("3", "JSON", "json")]
+    escolha = _menu_escolha(t("transc_tipo"), TIPOS)
+    if not isinstance(escolha, tuple):
+        return None
+    ids = {"so": ("t1", "t2", "t3"), "video": ("t4", "t5", "t6")}[modo]
+    return mapa[ids[int(escolha[0]) - 1]]
 
 
 def construir_personalizado():
@@ -1903,6 +1960,8 @@ def _build_cmd(op, url):
         DOWNLOADS,
         "%(playlist&{}|)s/%(playlist_index&{:02d} - |)s%(title)s.%(ext)s")
     plflag         = "--yes-playlist" if op["playlist"] else "--no-playlist"
+    if op["transcr"]:
+        saida = os.path.join(DOWNLOADS, "%(title).80s", "%(title).80s.%(ext)s")
     out            = saida_playlist if op["playlist"] else saida
 
     if op["meta"]:
@@ -2008,13 +2067,19 @@ def _converter_transcricoes(op, desde):
     feitos = 0
     if not op["transcr"]:
         return feitos
-    for arq in Path(DOWNLOADS).glob("*.json3"):
+    vistos = set()
+    for arq in sorted(Path(DOWNLOADS).glob("*/*.json3"), key=lambda a: (str(a.parent), len(a.name))):
         if arq.stat().st_mtime < desde:
             continue
         try:
             trechos = _trechos_json3(arq)
         except (OSError, ValueError):
             continue
+        chave = (arq.parent, tuple(trechos))
+        if chave in vistos:
+            arq.unlink()
+            continue
+        vistos.add(chave)
         titulo, _, idioma = arq.stem.rpartition(".")
         if op["transcr"] == "json":
             corpo = json.dumps(
@@ -2234,6 +2299,12 @@ def main():
                 menu_dependencias()
             elif escolha == "x":
                 op = construir_personalizado()
+                if op:
+                    urls = pedir_urls(op)
+                    if urls:
+                        confirmacao(op, urls)
+            elif escolha == "c":
+                op = construir_transcricao(mapa)
                 if op:
                     urls = pedir_urls(op)
                     if urls:

@@ -493,18 +493,18 @@ abriu a tela para dar uma olhada.
   repetida, não pelo olho.
 
 ---
+## V13 — Transcrição, cores e sites ocultos
 
-## V13 — Transcrição
+### Transcrição  (`[c]` no menu principal)
 
-Seção `[t]` na tela de todos os formatos (`t1`…`t6`):
+Duas perguntas: **só a transcrição** ou **vídeo + transcrição**, e o tipo do texto
+(**MD**, **TXT** ou **JSON**). Tudo cai numa pasta com o nome do vídeo
+(`%(title).80s/` — limitado a 80 caracteres porque o título aparece duas vezes
+no caminho e o Windows para em 260).
 
-| id | o que faz |
-|---|---|
-| `t1` `t2` `t3` | só a transcrição, em MD, TXT ou JSON |
-| `t4` `t5` `t6` | melhor vídeo (MP4) + a transcrição, em MD, TXT ou JSON |
+Os mesmos modos existem no `[t]`, seção `t`: `t1`–`t3` só texto, `t4`–`t6` vídeo + texto.
 
-Formato de cada linha: `[HH:MM:SS] texto`. No JSON vira
-`{titulo, idioma, trechos:[{inicio, tempo, texto}]}`.
+Linha: `[HH:MM:SS] texto`. No JSON: `{titulo, idioma, trechos:[{inicio, tempo, texto}]}`.
 
 **Por que yt-dlp e não `youtube-transcript-api`:** o yt-dlp já está no `bin/` e já
 sabe pegar a legenda. A biblioteca pediria `pip install`, e o programa existe para
@@ -513,11 +513,29 @@ rodar sem instalar nada. O resultado é o mesmo.
 **Como funciona:** o yt-dlp baixa a legenda em `json3` (o formato do YouTube, sem as
 linhas repetidas que o VTT das legendas automáticas tem) e `_converter_transcricoes()`
 transforma em MD/TXT/JSON e apaga o `.json3`. Só converte arquivos criados nesta
-rodada, então `.json3` antigo na pasta não é mexido.
+rodada. O YouTube entrega o mesmo texto com dois códigos (`pt` e `pt-orig`, `en` e
+`en-en`); se o conteúdo é idêntico, fica um arquivo só (o de nome mais curto).
 
 **Limites:**
-- Idiomas em `SUB_LANGS` (`pt.*,en.*`). Sai um arquivo por idioma: `titulo.pt.md`, `titulo.en.md`.
-  No YouTube costuma vir também `en-en` (tradução automática) — é o `en.*` casando com ela.
-- `json3` é do YouTube. Em outros sites a transcrição só sai se o site entregar `json3`;
-  senão o item acusa erro (✘) em vez de criar arquivo vazio.
-- Vídeo sem legenda nenhuma → ✘.
+- Idiomas em `SUB_LANGS` (`pt.*,en.*`).
+- `json3` é do YouTube. Em outros sites só sai se o site entregar `json3`; senão o
+  item acusa ✘ em vez de criar arquivo vazio.
+- Vídeo sem legenda → ✘. Em vídeo + transcrição, o vídeo baixa mesmo assim, mas o
+  item sai ✘ porque faltou o texto.
+- No modo Multi o ✔/✘ é do download; a conversão roda uma vez no fim.
+
+### Cores das opções
+
+`_cor_op()` decide pela opção: **vermelho** = vídeo, **verde** = áudio (inclui
+`bestaudio`, AIFF, MKA e playlist de áudio), **ciano** = texto ou imagem (legenda,
+transcrição, capa, metadados, galeria). `_legenda()` mostra isso no topo das telas.
+
+### Sites ocultos (`[w]` > `[o]`)
+
+Sites de conteúdo adulto saem da lista normal e ficam numa aba `[o] ocultos` (em cinza).
+`_adulto(nome)` decide pelo nome: um regex (`ADULTOS_RE`) para o que se repete
+(`porn`, `xxx`, `hentai`, `fap`...) mais uma lista fixa (`ADULTOS_EXTRA`) para os
+que o nome não entrega. O contador do menu (`TOTAL_SITES`) já desconta os ocultos.
+Como a lista de sites vem do yt-dlp/gallery-dl instalados, site novo é classificado
+só pelo nome — se um escapar, adiciona em `ADULTOS_EXTRA`.
+Cuidado com o regex: `sex` casava dentro de `ParamountPressExpress`; por isso é `(?<!s)sex`.
