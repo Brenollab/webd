@@ -140,11 +140,15 @@ UI = {
         "transc_so":             "Só a transcrição  (numa pasta)",
         "transc_video":          "Vídeo + transcrição  (na mesma pasta)",
         "transc_tipo":           "Tipo do arquivo de texto",
+        "qual_titulo_fps":       "FPS do vídeo",
+        "qual_fps60":            "60 fps  (fluido, arquivo maior)",
+        "qual_fps30":            "Até 30 fps  (menor, bom para IA)",
         "transc_amostra":        "[00:00:00] texto",
         "cust_max":              "máx.",
         "leg_v":                 "vídeo",
         "leg_a":                 "áudio",
         "leg_o":                 "texto / imagem",
+        "leg_m":                 "misto",
         "sites_ocultos":         "[o] ocultos",
         "sites_ocultos_volta":   "[o] lista normal",
         "sites_ocultos_titulo":  "ocultos",
@@ -294,11 +298,15 @@ UI = {
         "transc_so":             "Transcript only  (in a folder)",
         "transc_video":          "Video + transcript  (same folder)",
         "transc_tipo":           "Text file type",
+        "qual_titulo_fps":       "Video FPS",
+        "qual_fps60":            "60 fps  (smooth, bigger file)",
+        "qual_fps30":            "Up to 30 fps  (smaller, good for AI)",
         "transc_amostra":        "[00:00:00] text",
         "cust_max":              "max",
         "leg_v":                 "video",
         "leg_a":                 "audio",
         "leg_o":                 "text / image",
+        "leg_m":                 "mixed",
         "sites_ocultos":         "[o] hidden",
         "sites_ocultos_volta":   "[o] main list",
         "sites_ocultos_titulo":  "hidden",
@@ -368,6 +376,7 @@ DICAS = {
         ("Cores", [
             "vermelho = vídeo · verde = áudio · ciano = texto ou imagem",
             "(transcrição, legenda, capa, metadados, galeria)",
+            "Duas cores na tecla = mistura duas coisas (ex.: vídeo + transcrição).",
         ]),
         ("Como baixar", [
             "1. Aperte a tecla do formato.",
@@ -384,6 +393,7 @@ DICAS = {
         ]),
         ("Transcrição  [c]", [
             "1ª pergunta: só a transcrição ou vídeo + transcrição.",
+            "Com vídeo: escolhe resolução e fps (até 30 fps = menor, bom para IA).",
             "2ª pergunta: MD, TXT ou JSON. Tudo vai numa pasta com o nome do vídeo.",
             "Linha: [HH:MM:SS] texto. Um arquivo por idioma (PT/EN); iguais viram um.",
             "Só YouTube. Sem legenda dá ✘, sem criar arquivo vazio.",
@@ -403,6 +413,7 @@ DICAS = {
         ("Colors", [
             "red = video · green = audio · cyan = text or image",
             "(transcript, subtitles, thumbnail, metadata, gallery)",
+            "Two colors on the key = it mixes two things (e.g. video + transcript).",
         ]),
         ("How to download", [
             "1. Press the format key.",
@@ -419,6 +430,7 @@ DICAS = {
         ]),
         ("Transcript  [c]", [
             "Question 1: transcript only, or video + transcript.",
+            "With video: pick resolution and fps (up to 30 fps = smaller, good for AI).",
             "Question 2: MD, TXT or JSON. All goes in a folder named after the video.",
             "Line: [HH:MM:SS] text. One file per language (PT/EN); identical ones merge.",
             "YouTube only. No captions gives ✘, no empty file.",
@@ -1415,8 +1427,21 @@ def _rotulo(txt):
     return f"{WT}{nome}{R}" + (f"  {DM}({resto}{R}" if resto else "")
 
 
+MISTOS = ("--embed-subs", "--embed-chapters", "--embed-thumbnail")
+
+
+def _chave(op, rotulo):
+    cor = _cor_op(op)
+    misto = cor != CY and (op["transcr"] or any(f in op["extra"] for f in MISTOS))
+    if not misto:
+        return f"{cor}{BD}{rotulo}{R}"
+    meio = len(rotulo) // 2
+    return f"{cor}{BD}{rotulo[:meio]}{CY}{rotulo[meio:]}{R}"
+
+
 def _legenda():
-    return f"  {RD}■ {t('leg_v')}   {GR}■ {t('leg_a')}   {CY}■ {t('leg_o')}{R}"
+    return (f"  {RD}■ {t('leg_v')}   {GR}■ {t('leg_a')}   {CY}■ {t('leg_o')}"
+            f"   {RD}■{CY}■ {t('leg_m')}{R}")
 
 def limpar():
     os.system("cls" if os.name == "nt" else "clear")
@@ -1483,7 +1508,7 @@ def menu_recomendados(mapa):
     print(f"{YL}{BD}  {t('recomendados')}{R}  {DM}{t('rec_sub')}{R}")
     print(_legenda() + "\n")
     for tecla, oid in RECOMENDADOS:
-        print(f"  {_cor_op(mapa[oid])}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
+        print(f"  {_chave(mapa[oid], f'[{tecla}]')}  {WT}{lbl(mapa[oid])}{R}")
     print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}  {DM}({N_FORMATOS}){R}")
     print(f"  {YL}{BD}[g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)}) {t('galeria_sub')}{R}")
     print(f"  {YL}{BD}[x]{R}  {_rotulo(t('personalizado_menu'))}")
@@ -1508,7 +1533,8 @@ def _bloco_secao(mapa, sec_key, ids):
     linhas = [f"{MG}{BD}{t(sec_key)}{R}"]
     for oid in ids:
         op = mapa[oid]
-        linhas.append(f"  {_cor_op(op)}{BD}[{op['id']:>2}]{R}  {WT}{lbl(op)}{R}")
+        rotulo = "[" + op["id"].rjust(2) + "]"
+        linhas.append(f"  {_chave(op, rotulo)}  {WT}{lbl(op)}{R}")
     return linhas
 
 
@@ -1838,7 +1864,33 @@ def construir_transcricao(mapa):
     if not isinstance(escolha, tuple):
         return None
     ids = {"so": ("t1", "t2", "t3"), "video": ("t4", "t5", "t6")}[modo]
-    return mapa[ids[int(escolha[0]) - 1]]
+    op = mapa[ids[int(escolha[0]) - 1]]
+    return escolher_qualidade(op) if modo == "video" else op
+
+
+def escolher_qualidade(op):
+    RES = [("1", "4K  (2160p)", 2160), ("2", "2K  (1440p)", 1440),
+           ("3", "1080p", 1080), ("4", "720p", 720),
+           ("5", "480p", 480), ("6", "360p", 360),
+           ("7", t("cust_sem_limite"), None)]
+    escolha = _menu_escolha(t("cust_titulo_res"), RES)
+    if not isinstance(escolha, tuple):
+        return None
+    altura, res_txt = escolha[2], (escolha[1].split()[0] if escolha[2] else "")
+    FPS = [("1", t("qual_fps60"), "[fps>=50]"), ("2", t("qual_fps30"), "[fps<=30]"),
+           ("3", t("cust_codec_any"), "")]
+    escolha = _menu_escolha(t("qual_titulo_fps"), FPS)
+    if not isinstance(escolha, tuple):
+        return None
+    fp, fps_txt = escolha[2], ("60fps" if escolha[0] == "1" else "30fps" if escolha[0] == "2" else "")
+    h = f"[height<={altura}]" if altura else ""
+    degraus = [f"bestvideo{h}{fp}+bestaudio", f"bestvideo{h}+bestaudio", "best"]
+    extra = " · ".join(x for x in (res_txt, fps_txt) if x)
+    novo = dict(op, fmt="/".join(dict.fromkeys(degraus)))
+    if extra:
+        novo["label"]    = f"{op['label']} · {extra}"
+        novo["label_en"] = f"{op['label_en']} · {extra}"
+    return novo
 
 
 def construir_personalizado():
@@ -2373,9 +2425,13 @@ def main():
                     if urls:
                         confirmacao(op, urls)
             elif escolha in mapa:
-                urls = pedir_urls(mapa[escolha])
-                if urls:
-                    confirmacao(mapa[escolha], urls)
+                op = mapa[escolha]
+                if op["transcr"] and op["fmt"]:
+                    op = escolher_qualidade(op)
+                if op:
+                    urls = pedir_urls(op)
+                    if urls:
+                        confirmacao(op, urls)
             else:
                 print(f"{RD}  {t('invalido')}{R}")
                 time.sleep(1)

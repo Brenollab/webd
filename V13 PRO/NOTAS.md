@@ -550,3 +550,17 @@ Saíram do `[t]`: `v2` `v9` `v0` `s7` (qualidades extremas) · `k3` `c2` `c3` `c
 (container e codec) · `a3` `a4` `a5` `a7` `a0` `ad` (áudio). Para mudar o que fica onde,
 é só mexer em `SECOES` e `SECOES_EXTRA`; as contagens do menu (`N_FORMATOS`, `N_EXTRAS`)
 são calculadas dali.
+
+### Qualidade e fps no vídeo + transcrição
+
+`t4`–`t6` (e o `[c]` com vídeo) perguntam resolução e fps antes de baixar
+(`escolher_qualidade()`). "Até 30 fps" usa `[fps<=30]`, que deixa o arquivo menor, bom
+para mandar para IA. O seletor tem três degraus (pedido exato → só a resolução → `best`),
+então nunca falha por falta da combinação exata. A opção original no `mapa` não é
+alterada: sai uma cópia com o `fmt` e o rótulo novos.
+
+### Cor dividida (opções mistas)
+
+`_chave()` pinta metade da tecla com a cor principal e metade em ciano quando a opção
+junta mídia com texto/imagem: `t4`–`t6`, `s3` (legenda embutida), `s4` (capítulos e
+metadados) e `ab` (MP3 + capa). Quem decide é `op["transcr"]` ou uma das flags em `MISTOS`.
