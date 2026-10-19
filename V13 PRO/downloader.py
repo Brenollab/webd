@@ -1410,6 +1410,11 @@ def _cor_op(op):
     return RD
 
 
+def _rotulo(txt):
+    nome, _, resto = txt.partition("  (")
+    return f"{WT}{nome}{R}" + (f"  {DM}({resto}{R}" if resto else "")
+
+
 def _legenda():
     return f"  {RD}■ {t('leg_v')}   {GR}■ {t('leg_a')}   {CY}■ {t('leg_o')}{R}"
 
@@ -1481,8 +1486,8 @@ def menu_recomendados(mapa):
         print(f"  {_cor_op(mapa[oid])}{BD}[{tecla}]{R}  {WT}{lbl(mapa[oid])}{R}")
     print(f"\n  {YL}{BD}[t]{R}  {WT}{t('ver_todos')}{R}  {DM}({N_FORMATOS}){R}")
     print(f"  {YL}{BD}[g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)}) {t('galeria_sub')}{R}")
-    print(f"  {YL}{BD}[x]{R}  {WT}{t('personalizado_menu')}{R}")
-    print(f"  {YL}{BD}[c]{R}  {WT}{t('transc_menu')}{R}")
+    print(f"  {YL}{BD}[x]{R}  {_rotulo(t('personalizado_menu'))}")
+    print(f"  {YL}{BD}[c]{R}  {_rotulo(t('transc_menu'))}")
     print(f"  {YL}{BD}[w]{R}  {WT}{t('sites_menu')}{R}  {DM}({TOTAL_SITES}){R}")
     print(f"  {YL}{BD}[i]{R}  {WT}{t('dep_menu')}{R}  {_status_deps_curto()}")
     print(f"  {YL}{BD}[d]{R}  {WT}{t('dicas')}{R}")
@@ -1536,7 +1541,7 @@ def menu_todos(mapa):
     print(f"  {YL}{BD}[ e]{R}  {WT}{t('extras_menu')}{R}  {DM}({N_EXTRAS})  {t('extras_sub')}{R}")
     print(f"  {YL}{BD}[ g]{R}  {WT}{t('galeria_menu')}{R}  {DM}({len(GALERIA)})  {t('galeria_sub')}{R}")
     print(f"  {YL}{BD}[ r]{R}  {WT}{t('voltar_rec')}{R}")
-    print(f"  {YL}{BD}[ x]{R}  {WT}{t('personalizado_menu')}{R}")
+    print(f"  {YL}{BD}[ x]{R}  {_rotulo(t('personalizado_menu'))}")
     print(f"  {YL}{BD}[ w]{R}  {WT}{t('sites_menu')}{R}  {DM}({TOTAL_SITES}){R}")
     print(f"  {YL}{BD}[ i]{R}  {WT}{t('dep_menu')}{R}  {_status_deps_curto()}")
     print(f"  {YL}{BD}[ d]{R}  {WT}{t('dicas')}{R}")
