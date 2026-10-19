@@ -1974,7 +1974,7 @@ def pedir_urls(op):
         header()
         print(f"{CY}{BD}  {t('conf_formato')}: {WT}{lbl(op)}{R}\n")
         print(f"{CY}  {t('urls_prompt')}{R}")
-        print(f"  {DM}({t('urls_verificar')}){R}")
+        print(f"  {DM}\033[32m({t('urls_verificar')}){R}")
         print(f"  {DM}({t('urls_voltar')}){R}\n")
         for i, u in enumerate(urls, 1):
             print(f"  {YL}{BD}[{i}]{R} {WT}{u}{R}")
