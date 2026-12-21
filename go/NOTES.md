@@ -40,6 +40,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `audio.go`: the audio qualities on screen and the size prediction, from bitrates measured with ffmpeg.
 - `setup_windows.go`: the release's `webd-setup.exe` is `webd.exe` under another name. With "setup" in
   its name (or run as `webd setup`) it copies itself, downloads the tools, sets PATH and registers the app.
 - `tela_ferramentas.go`: the tools screen. `instalar` writes its messages to `SAIDA`, which the screen

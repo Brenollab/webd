@@ -577,3 +577,82 @@ func TestNome(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+// the kbps picked on screen reaches yt-dlp, changes the predicted size and skips lossless formats
+func TestKbps(t *testing.T) {
+	preparar(t)
+	a := novoApp()
+	a.fase, a.urls = "escolha", []string{"https://x.com/1"}
+	a.info = &Info{Title: "t", Duration: 100, Formats: []formato{
+		{Vcodec: "none", Acodec: "mp4a.40.2", Abr: 128, Filesize: 1 << 20},
+		{Vcodec: "none", Acodec: "opus", Abr: 130, Filesize: 2 << 20},
+		{Vcodec: "avc1", Acodec: "none", Ext: "mp4", Height: 720, Tbr: 1000, Filesize: 10 << 20},
+	}}
+	rot := func(x string) string {
+		for _, o := range a.opcoes() {
+			if o.palavras[0] == x {
+				return o.rot
+			}
+		}
+		return ""
+	}
+	clicar := func(k string) {
+		t.Helper()
+		a.desenhar()
+		i := slices.IndexFunc(a.botoes, func(b area) bool { return b.k == k })
+		if i < 0 {
+			t.Fatalf("%q not clickable: %+v", k, a.botoes)
+		}
+		a.tecla(fmt.Sprintf("clique:%d:%d", a.botoes[i].x0, a.botoes[i].y0))
+	}
+	if r := rot("mp4"); r != "720p · mp4 · ~11.0 MB" {
+		t.Fatal(r)
+	}
+	clicar("kbps:128")
+	if r := rot("mp4"); r != "720p · mp4 · 128k · ~11.5 MB" {
+		t.Fatal(r)
+	}
+	a.aba = 1
+	clicar("kbps:320")
+	for x, quer := range map[string]string{"mp3": "mp3 · 320 kbps · ~3.8 MB", "wma": "wma · 192 kbps · ~2.5 MB",
+		"wav": "wav · ~18.3 MB", "audio": "original · ~2.0 MB"} {
+		if r := rot(x); r != quer {
+			t.Fatal(x, r)
+		}
+	}
+	a.tecla("q")
+	if a.kbps != 256 {
+		t.Fatal(a.kbps)
+	}
+	clicar("kbps:best")
+	if r := rot("opus"); a.kbps != 0 || r != "opus · ~2.0 MB" { // same codec: a plain copy
+		t.Fatal(a.kbps, r)
+	}
+	for _, l := range []string{"pt", "en"} { // every row of the panel must be as wide as its frame
+		CFG.Lingua = l
+		for a.aba = range 2 {
+			for _, a.kbps = range KBPS {
+				ls := a.painelEscolha(100, 60)
+				for _, r := range ls {
+					if larg(plano(r)) != larg(plano(ls[0])) {
+						t.Fatalf("%q", plano(r))
+					}
+				}
+			}
+		}
+	}
+
+	c, _ := cmdYtdlp(spec(t, "opus 96k"), "https://x", "C:/tmp", "", true)
+	if depois(c, "--postprocessor-args") != "ExtractAudio:-acodec libopus -b:a 96k" {
+		t.Fatal(c)
+	}
+	c, _ = cmdYtdlp(spec(t, "720 mp4 128k"), "https://x", "C:/tmp", "", true)
+	if depois(c, "--postprocessor-args") != "CopyStream:-c:a aac -b:a 128k" {
+		t.Fatal(c)
+	}
+	for _, x := range []string{"opus", "mp4", "flac 320k"} {
+		if c, _ = cmdYtdlp(spec(t, x), "https://x", "C:/tmp", "", true); slices.Contains(c, "--postprocessor-args") {
+			t.Fatal(x, c)
+		}
+	}
+}

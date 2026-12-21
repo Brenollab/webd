@@ -59,7 +59,7 @@ func TestTelaReal(t *testing.T) {
 		{fase("input"), letras(VID), ""}, // a burst = paste: goes straight to probing
 		{fase("escolha"), nil, "2-escolha-video"},
 		{fase("escolha"), []string{"\t", "\t"}, "3-escolha-webm"},
-		{fase("escolha"), []string{"right", "down", "down"}, "4-escolha-audio-ogg"},
+		{fase("escolha"), []string{"right", "down", "down", "q", "q", "q"}, "4-escolha-audio-ogg"},
 		{fase("escolha"), []string{"\r"}, ""},
 		{fase("baixando"), nil, "5-baixando"},
 		{fase("pronto"), nil, "6-pronto"},

@@ -383,6 +383,12 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		if a, ok := AUD_YT[ext]; ok {
 			c = append(c, "-f", ou(s.Fmt, "ba/b"), "-x", "--audio-format", a,
 				"--audio-quality", strings.ToUpper(ou(s.Abr, "0")))
+			if enc := ENCODER[ext]; enc != "" && s.Abr != "" {
+				// yt-dlp copies audio that already is in the format asked, whatever the kbps: moved to
+				// another container first and given an encoder, it always converts
+				c = append(c, "--use-postprocessor", "FFmpegVideoRemuxer:preferedformat=mka",
+					"--postprocessor-args", "ExtractAudio:-acodec "+enc+" -b:a "+s.Abr)
+			}
 		} else {
 			c = append(c, "-f", ou(s.Fmt, "ba/b"))
 			if ext != "" {
@@ -407,6 +413,16 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 			c = append(c, "--merge-output-format", ext)
 			if ext != "webm" {
 				c = append(c, "--remux-video", ext)
+			}
+			if s.Abr != "" && tipo == "video" { // the picture is copied, only the sound is encoded again
+				enc := "aac"
+				if ext == "webm" {
+					enc = "libopus"
+				} else {
+					c = append(c, "--use-postprocessor", "FFmpegVideoRemuxer:preferedformat="+ext)
+				}
+				c = append(c, "--use-postprocessor", "FFmpegCopyStream",
+					"--postprocessor-args", "CopyStream:-c:a "+enc+" -b:a "+s.Abr)
 			}
 		}
 	}

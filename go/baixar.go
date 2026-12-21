@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -270,12 +271,15 @@ func converter(arq, ext string, tentativas [][]string, abr string, quieto bool) 
 	}
 	for _, args := range tentativas {
 		args = append([]string{}, args...)
-		if abr != "" && contem(args, "-vn") {
+		if abr != "" {
 			for i := range args {
-				if args[i] == "-b:a" && i+1 < len(args) {
+				if (args[i] == "-b:a" || args[i] == "-q:a") && i+1 < len(args) {
 					args = append(args[:i], args[i+2:]...)
 					break
 				}
+			}
+			if slices.Equal(args, []string{"-c", "copy"}) {
+				args = append(args, "-c:a", "aac")
 			}
 			args = append(args, "-b:a", abr)
 		}

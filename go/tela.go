@@ -51,7 +51,7 @@ var TXT_TELA = map[string]map[string]string{
 		"em_uso":     "não deu para apagar tudo de {x}: feche outro webd aberto e tente de novo",
 		"tudo_dia":   "tudo em dia",
 		"falta_aqui": "falta o {x}: instale em ^p, ferramentas",
-		"videos":     "{n} vídeos", "original": "original (sem converter)", "melhor": "melhor",
+		"videos":     "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
 	},
 	"en": {
 		"tagline": "paste. pick. done.",
@@ -79,17 +79,17 @@ var TXT_TELA = map[string]map[string]string{
 		"em_uso":     "couldn't delete all of {x}: close any other webd and try again",
 		"tudo_dia":   "everything is up to date",
 		"falta_aqui": "{x} is missing: install it in ^p, tools",
-		"videos":     "{n} videos", "original": "original (no conversion)", "melhor": "best",
+		"videos":     "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
 	},
 }
 
 var ABAS = map[string][]string{"pt": {"vídeo", "áudio", "extras"}, "en": {"video", "audio", "extras"}}
 var DESC = map[string]map[string]string{
 	"pt": {"mp3": "toca em tudo", "m4a": "leve, celular", "ogg": "vorbis, livre",
-		"opus": "menor, ótimo", "flac": "sem perda", "wav": "sem compressão",
+		"opus": "o menor", "flac": "sem perda", "wav": "sem compressão",
 		"alac": "sem perda, apple", "wma": "windows antigo", "aiff": "sem perda, mac"},
 	"en": {"mp3": "plays anywhere", "m4a": "light, phones", "ogg": "vorbis, free",
-		"opus": "smallest, great", "flac": "lossless", "wav": "uncompressed",
+		"opus": "smallest", "flac": "lossless", "wav": "uncompressed",
 		"alac": "lossless, apple", "wma": "old windows", "aiff": "lossless, mac"},
 }
 
@@ -287,6 +287,8 @@ type formato struct {
 	Tbr            float64 `json:"tbr"`
 	Filesize       float64 `json:"filesize"`
 	FilesizeApprox float64 `json:"filesize_approx"`
+	Asr            float64 `json:"asr"`
+	Canais         float64 `json:"audio_channels"`
 }
 
 type Info struct {
@@ -304,12 +306,13 @@ func nada(c string) bool { return c == "" || c == "none" }
 type opcao struct {
 	ico, rot, desc string
 	palavras       []string
-	alt            int
+	alt, kbps      int
 }
 
 type progTela struct {
 	rot, titulo, conv string
 	parte, arqs       int
+	umaParte          bool // audio: one stream, then the conversion
 	ult               float64
 	dados             *progresso
 }
@@ -328,8 +331,8 @@ type tarefa struct {
 const JUNTOS = 3 // downloads at the same time; the others wait in line
 
 type resTela struct {
-	ok, n     int
-	arq, erro string
+	ok, n          int
+	arq, erro, det string // det: format, quality and real size
 }
 
 type App struct {
@@ -339,6 +342,7 @@ type App struct {
 	info                     *Info
 	aba, extV, selAj, histI  int
 	sel                      [3]int
+	kbps                     int // audio quality picked, 0 for the best
 	playlist, erroGaleria    bool
 	saindo, fim              bool
 	proc                     *os.Process
@@ -392,8 +396,34 @@ func (a *App) genAtual() int {
 	return a.gen
 }
 
+// audioFonte: the audio the download will pick. yt-dlp lists the best last; aac: the containers
+// that prefer that codec. Without a separate audio, the one inside the best video.
+func (a *App) audioFonte(aac bool) (r formato) {
+	if a.info == nil {
+		return
+	}
+	nota := -1
+	for _, f := range a.info.Formats {
+		n := 0
+		if nada(f.Vcodec) {
+			n = 2
+		}
+		if aac && strings.HasPrefix(f.Acodec, "mp4a") {
+			n++
+		}
+		if !nada(f.Acodec) && n >= nota {
+			r, nota = f, n
+		}
+	}
+	return
+}
+
 // opcoes: the choices in the current tab.
 func (a *App) opcoes() []opcao {
+	ba, dur := a.audioFonte(a.aba == 0 && !slices.Contains([]string{"mkv", "webm"}, VIDEOS[a.extV])), 0.0
+	if a.info != nil {
+		dur = a.info.Duration
+	}
 	switch a.aba {
 	case 0:
 		ext := VIDEOS[a.extV]
@@ -401,13 +431,17 @@ func (a *App) opcoes() []opcao {
 		if a.info != nil {
 			fmts = a.info.Formats
 		}
-		var ba formato
-		for _, f := range fmts {
-			if !nada(f.Acodec) && nada(f.Vcodec) && max(f.Abr, f.Tbr) > max(ba.Abr, ba.Tbr) {
-				ba = f
-			}
+		kbps, sufixo := a.kbps, ""
+		if ext == "gif" { // no sound
+			kbps = 0
 		}
-		tamA := ou2(ba.Filesize, ba.FilesizeApprox)
+		tamA := 0.0
+		if nada(ba.Vcodec) {
+			tamA = ou2(ba.Filesize, ba.FilesizeApprox)
+		}
+		if kbps > 0 {
+			tamA, sufixo = float64(kbps)*125*dur, fmt.Sprintf(" · %dk", kbps)
+		}
 		var alturas []int
 		melhorDe := map[int]formato{}
 		// same pick as the download: yt-dlp favors sized formats, then these codecs
@@ -442,30 +476,40 @@ func (a *App) opcoes() []opcao {
 		var ops []opcao
 		for _, h := range alturas[:min(8, len(alturas))] {
 			b := melhorDe[h]
-			t := ou2(ou2(b.Filesize, b.FilesizeApprox), b.Tbr*125*a.info.Duration) // kbit/s to bytes
+			t := ou2(ou2(b.Filesize, b.FilesizeApprox), b.Tbr*125*dur) // kbit/s to bytes
 			if t > 0 && nada(b.Acodec) {
 				t += tamA
 			}
-			rot := fmt.Sprintf("%dp · %s", h, ext)
+			rot := fmt.Sprintf("%dp · %s", h, ext) + sufixo
 			// re-encoded formats: the final size is unknown until it is done
 			if t > 0 && !slices.Contains([]string{"wmv", "mpg", "ogv", "gif"}, ext) {
 				rot += " · ~" + tam(t)
 			}
-			ops = append(ops, opcao{ico: "▶", rot: rot, palavras: []string{ext}, alt: h})
+			ops = append(ops, opcao{ico: "▶", rot: rot, palavras: []string{ext}, alt: h, kbps: kbps})
 		}
 		if len(ops) == 0 { // playlists and sites without a format list
-			ops = append(ops, opcao{ico: "▶", rot: tx("melhor") + " · " + ext, palavras: []string{ext}})
+			ops = append(ops, opcao{ico: "▶", rot: tx("melhor") + " · " + ext + sufixo, palavras: []string{ext}, kbps: kbps})
 			for _, h := range []int{1080, 720, 480, 360} {
-				ops = append(ops, opcao{ico: "▶", rot: fmt.Sprintf("%dp · %s", h, ext), palavras: []string{ext}, alt: h})
+				ops = append(ops, opcao{ico: "▶", rot: fmt.Sprintf("%dp · %s", h, ext) + sufixo, palavras: []string{ext}, alt: h, kbps: kbps})
 			}
 		}
 		return ops
 	case 1:
 		var ops []opcao
-		for _, x := range AUDIOS {
-			ops = append(ops, opcao{ico: "♪", rot: padDir(x, 5), desc: DESC[CFG.Lingua][x], palavras: []string{x}})
+		comTam := func(rot, ext string, q int) string {
+			if q > 0 {
+				rot += fmt.Sprintf(" · %d kbps", q)
+			}
+			if t := tamAudio(ext, q, ba, dur); t > 0 {
+				rot += " · ~" + tam(t)
+			}
+			return rot
 		}
-		return append(ops, opcao{ico: "♪", rot: tx("original"), palavras: []string{"audio"}})
+		for _, x := range AUDIOS {
+			q := kbpsDe(x, a.kbps)
+			ops = append(ops, opcao{ico: "♪", rot: comTam(x, x, q), desc: DESC[CFG.Lingua][x], palavras: []string{x}, kbps: q})
+		}
+		return append(ops, opcao{ico: "♪", rot: comTam("original", "", 0), desc: tx("sem_conv"), palavras: []string{"audio"}})
 	}
 	var ops []opcao
 	for _, e := range EXTRAS {
@@ -598,7 +642,7 @@ func (a *App) baixar(spec Spec, rotulo string) {
 		a.tarefas = nil // a new batch
 	}
 	for i, u := range a.urls {
-		tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: u}}
+		tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: u, umaParte: spec.Tipo == "audio"}}
 		if i == 0 && a.info != nil && a.info.Title != "" {
 			tf.prog.titulo = ou(spec.Nome, a.info.Title)
 		}
@@ -715,12 +759,15 @@ func (a *App) rodar(tf *tarefa, pasta string) {
 
 // concluir shows how the batch ended.
 func (a *App) concluir() {
-	arq, erro, oks := CFG.Pasta, "", 0
+	arq, erro, det, oks := CFG.Pasta, "", "", 0
 	for _, tf := range a.tarefas {
 		if tf.res.ok {
 			oks++
 			if n := len(tf.res.arquivos); n > 0 {
 				arq = tf.res.arquivos[n-1]
+				if st, err := os.Stat(arq); err == nil && n == 1 && len(a.tarefas) == 1 {
+					det = semTam(tf.prog.rot) + " · " + tam(float64(st.Size()))
+				}
 			}
 		} else if erro == "" {
 			erro = ou(tf.res.erro, t("falhou"))
@@ -734,7 +781,13 @@ func (a *App) concluir() {
 		a.mostrarErro(erro, false)
 		return
 	}
-	a.res, a.fase = resTela{oks, len(a.tarefas), arq, erro}, "pronto"
+	a.res, a.fase = resTela{oks, len(a.tarefas), arq, erro, det}, "pronto"
+}
+
+// semTam drops the predicted size from a label.
+func semTam(rot string) string {
+	r, _, _ := strings.Cut(rot, " · ~")
+	return r
 }
 
 var reErroSite = regexp.MustCompile(`^\[[\w:]+\] [^ ]+: `)
@@ -978,6 +1031,10 @@ func (a *App) clique(x, y int) bool {
 		}
 		return true
 	}
+	if q, ok := strings.CutPrefix(k, "kbps:"); ok {
+		a.kbps = atoi(q) // "best" reads as 0
+		return true
+	}
 	antes := a.fase
 	vivo := a.tecla(k)
 	if a.fase != antes {
@@ -1159,6 +1216,10 @@ func (a *App) tecla(k string) bool {
 			if a.aba == 0 {
 				a.extV = (a.extV + 1) % len(VIDEOS)
 			}
+		case "q", "Q":
+			if a.aba < 2 {
+				a.kbps = KBPS[(slices.Index(KBPS, a.kbps)+1)%len(KBPS)]
+			}
 		case "n", "N":
 			if a.podeNome() {
 				a.fase, a.texto, a.aviso = "nome", ou(a.nome, a.info.Title), ""
@@ -1172,6 +1233,9 @@ func (a *App) tecla(k string) bool {
 			spec, _ := montar(o.palavras, "")
 			if o.alt > 0 {
 				spec.Altura = o.alt
+			}
+			if o.kbps > 0 {
+				spec.Abr = fmt.Sprintf("%dk", o.kbps)
 			}
 			a.baixar(spec, strings.TrimSpace(o.rot))
 		case "\x1b":
@@ -1246,6 +1310,9 @@ func (a *App) atalhos() []atalho {
 		h := []atalho{{"↑↓", tx("escolher")}, {"←→", tx("aba")}}
 		if a.aba == 0 {
 			h = append(h, atalho{"⇥", VIDEOS[a.extV]})
+		}
+		if a.aba < 2 {
+			h = append(h, atalho{"q", tx("kbps")})
 		}
 		if a.temLista() {
 			q := tx("so_este")
@@ -1390,6 +1457,9 @@ func (a *App) quadro(cols, rows int) []linha {
 			arq = strings.ReplaceAll(arq, casa, "~")
 		}
 		linhas = append(linhas, linha{{topo, BD}, {tx("onde"), ""}}, linha{{cortaEsq(arq, min(cols-4, 70)), DM}})
+		if r.det != "" {
+			linhas = append(linhas, linha{{r.det, DM}})
+		}
 		if r.erro != "" {
 			linhas = append(linhas, linha{{"✗ " + corta(r.erro, min(cols-6, 70)), DM}})
 		}
@@ -1427,6 +1497,9 @@ func (a *App) quadro(cols, rows int) []linha {
 
 // MARGEM starts every row of the picker and of the settings; desenhar finds the clickable rows by it.
 const MARGEM = "│  "
+
+// MARGEM_Q starts the row of audio qualities.
+const MARGEM_Q = "│ ♪ "
 
 func (a *App) painelEscolha(cols, rows int) []linha {
 	info, ops := a.info, a.opcoes()
@@ -1497,18 +1570,10 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		if j == sel {
 			marca, est = "❯ ", BD
 		}
-		base := o.rot
-		if o.desc == "" {
-			base = strings.TrimRight(base, " ")
-		}
-		txt := corta(marca+o.ico+" "+base, iw)
+		txt := corta(marca+o.ico+" "+o.rot, iw)
 		desc := ""
-		if o.desc != "" {
-			desc = corta(o.desc, max(0, iw-larg(txt)-2))
-		}
-		resto := iw - larg(txt)
-		if desc != "" {
-			resto -= larg(desc) + 2
+		if larg(o.desc) <= iw-larg(txt)-2 {
+			desc = o.desc
 		}
 		seta := " "
 		if j == ini && ini > 0 {
@@ -1516,11 +1581,27 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		} else if j == ini+vis-1 && j < len(ops)-1 {
 			seta = "↓"
 		}
-		l := linha{{MARGEM, DM}, {txt, est}}
-		if desc != "" {
-			l = append(l, seg{"  " + desc, DM})
+		meio := strings.Repeat(" ", max(0, iw-larg(txt)-larg(desc)))
+		dir = append(dir, linha{{MARGEM, DM}, {txt, est}, {meio + desc + " " + seta + "│", DM}})
+	}
+	if a.aba < 2 {
+		tit := "├─ " + tx("kbps")
+		if k := taxaFonte(a.audioFonte(false)); k > 0 { // more than this only makes the file bigger
+			tit += fmt.Sprintf(" · original %.0f", k)
 		}
-		dir = append(dir, append(l, seg{strings.Repeat(" ", max(0, resto)) + " " + seta + "│", DM}))
+		l := linha{{MARGEM_Q, DM}}
+		for i, q := range KBPS {
+			if i > 0 {
+				l = append(l, seg{" ", ""})
+			}
+			est := DM
+			if q == a.kbps {
+				est = INV
+			}
+			l = append(l, seg{nomeKbps(q), est})
+		}
+		dir = append(dir, linha{{tit + " " + strings.Repeat("─", max(0, pw-larg(tit)-2)) + "┤", DM}},
+			append(l, seg{strings.Repeat(" ", max(0, pw-1-larg(plano(l)))) + "│", DM}))
 	}
 	dir = append(dir, linha{{"╰" + strings.Repeat("─", pw-2) + "╯", DM}})
 
@@ -1546,7 +1627,7 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 
 func (pr progTela) processando() bool {
 	d := pr.dados
-	return pr.conv != "" || (d != nil && d.total > 0 && d.feito >= d.total && pr.parte >= 1)
+	return pr.conv != "" || (d != nil && d.total > 0 && d.feito >= d.total && (pr.parte >= 1 || pr.umaParte))
 }
 
 // painelLista: one row per download, at most vis of them.
@@ -1587,7 +1668,7 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 		if marcada && i == a.selT {
 			marca, est = "❯ ", BD
 		}
-		rot := corta(" · "+pr.rot, 18)
+		rot := corta(" · "+semTam(pr.rot), 23)
 		nome := corta(pr.titulo, max(4, lt-larg(rot))) + rot
 		out = append(out, linha{{marca, BD}, {padDir(nome, lt), est}, {"  ", ""}, {strings.Repeat("━", k), BD},
 			{strings.Repeat("─", lb-k), DM}, {"  ", ""}, {padDir(corta(simplificar(st), ls), ls), est}})
@@ -1618,13 +1699,14 @@ func painelBaixando(tf *tarefa, gira string) []linha {
 		if pr.parte > 0 {
 			meta = append(meta, tx("parte", "n", pr.parte+1))
 		}
+		vel := ""
 		if d.vel > 0 {
-			meta = append(meta, tam(d.vel)+"/s")
+			vel = "  " + tam(d.vel) + "/s"
 		}
 		if d.eta > 0 {
 			meta = append(meta, tx("resta", "x", hmsTela(d.eta)))
 		}
-		out = append(out, linha{{strings.Repeat("━", k), BD}, {strings.Repeat("─", 30-k), DM}, {fmt.Sprintf(" %3d%%", int(frac*100+0.5)), ""}},
+		out = append(out, linha{{strings.Repeat("━", k), BD}, {strings.Repeat("─", 30-k), DM}, {fmt.Sprintf(" %3d%%", int(frac*100+0.5)), ""}, {padDir(vel, 13), BD}}, // fixed width, or the bar jumps
 			linha{}, linha{{ou(strings.Join(meta, "  ·  "), " "), DM}})
 	case d != nil:
 		out = append(out, linha{{gira + " ", ""}, {tam(d.feito), DM}}, linha{}, linha{})
@@ -1672,8 +1754,13 @@ func (a *App) desenhar() {
 		}
 		pad := max(0, (cols-larg(plano(l)))/2)
 		x := pad + 1
+		naQ := false
 		for i, s := range l {
 			fim := x + larg(s.t) - 1
+			naQ = naQ || s.t == MARGEM_Q
+			if naQ && slices.ContainsFunc(KBPS, func(q int) bool { return s.t == nomeKbps(q) }) {
+				a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim, "kbps:" + s.t})
+			}
 			if (a.fase == "escolha" || ajustes) && s.t == MARGEM {
 				a.botoes = append(a.botoes, area{r + 1, r + 1, x, x + larg(plano(l[i:])) - 1, fmt.Sprintf("op:%d", op)})
 				op++

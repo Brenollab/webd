@@ -65,6 +65,10 @@ shortcuts at the bottom) or with the keys: `^p` settings, `^l` language, `↑` h
 On the format list, a click selects and a double click downloads (you can turn that off in the
 settings). `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
 
+The row under the list is the audio quality, for music and for the sound of a video: click `320`, `192`,
+`128`… (or press `q`) and every predicted size changes with it. `original` is what the site has: asking
+for more than that makes a bigger file, not a better one.
+
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
 `x` cancels the selected one, `Esc` cancels them all.
 
@@ -83,7 +87,7 @@ webd path                     put webd on PATH (Windows)
 | kind | words |
 |---|---|
 | video | `4k` `1080` `720` … · `mp4` `mkv` `webm` `mov` `gif` … · `av1` `h264` `60fps` |
-| audio | `mp3` `m4a` `opus` `ogg` `flac` `wav` … · `320k` `128k` · `audio` (original) |
+| audio | `mp3` `m4a` `opus` `ogg` `flac` `wav` … · `320k` `128k` · `audio` (original) · `1080 mp4 128k` for a video's sound |
 | text | `transcript [txt\|md\|json]` · `subs [srt\|vtt]` · `info` `description` `comments` |
 | image | `thumb [jpg\|png]` · `gallery [zip\|cbz]` (photos and albums, via gallery-dl) |
 | extras | `playlist` `+subs` `+thumb` `nosponsor` · `chrome` `firefox`… use your browser login |
