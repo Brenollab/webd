@@ -2,7 +2,11 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -230,5 +234,21 @@ func TestPastaProibida(t *testing.T) {
 	remover()
 	if !existe(filepath.Join(dir, "bin", "meu.txt")) || existe(filepath.Join(dir, "bin", "ffmpeg.exe")) || existe(filepath.Join(dir, "bin", "yt-dlp_win")) {
 		t.Fatal("remover")
+	}
+}
+
+// a download that doesn't match its published SHA-256 is never kept
+func TestHash(t *testing.T) {
+	dir := preparar(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("abc")) }))
+	defer srv.Close()
+	soma := sha256.Sum256([]byte("abc"))
+	certo, arq := hex.EncodeToString(soma[:]), filepath.Join(dir, "x.exe")
+	if !baixarArquivo(srv.URL+"/x.exe", arq, certo) || !existe(arq) {
+		t.Fatal("matching file refused")
+	}
+	os.Remove(arq)
+	if baixarArquivo(srv.URL+"/x.exe", arq, strings.Repeat("0", 64)) || existe(arq) || existe(arq+".part") {
+		t.Fatal("mismatching file kept")
 	}
 }

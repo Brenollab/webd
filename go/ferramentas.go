@@ -4,12 +4,16 @@ import (
 	"archive/zip"
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -94,22 +98,29 @@ func get(url string, timeout time.Duration) (*http.Response, context.CancelFunc,
 	return resp, cancel, nil
 }
 
-func baixarArquivo(url, destino string) bool {
+var errHash = errors.New("sha256")
+
+// baixarArquivo downloads url to destino; with sha (hex SHA-256), a file that doesn't match is thrown away.
+func baixarArquivo(url, destino, sha string) bool {
 	var err error
 	for tentativa := range 3 {
 		if tentativa > 0 {
 			time.Sleep(3 * time.Second) // a fresh connection (DNS still warming up) often fails only once
 		}
-		if err = baixarUmaVez(url, destino); err == nil {
+		if err = baixarUmaVez(url, destino, sha); err == nil {
 			fmt.Print("\r\033[K")
 			return true
+		}
+		if err == errHash {
+			fmt.Printf("\r\033[K    %s%s%s\n", RD, t("hash_errado", "x", path.Base(url)), R)
+			return false
 		}
 	}
 	fmt.Printf("\r\033[K    %s%s%s\n", RD, t("erro_rede", "x", err), R)
 	return false
 }
 
-func baixarUmaVez(url, destino string) error {
+func baixarUmaVez(url, destino, sha string) error {
 	tmp := destino + ".part"
 	defer os.Remove(tmp)
 	if err := os.MkdirAll(filepath.Dir(destino), 0o755); err != nil {
@@ -125,7 +136,7 @@ func baixarUmaVez(url, destino string) error {
 	if err != nil {
 		return err
 	}
-	total, feito, buf := resp.ContentLength, int64(0), make([]byte, 256*1024)
+	total, feito, buf, h := resp.ContentLength, int64(0), make([]byte, 256*1024), sha256.New()
 	ultimo := time.Time{}
 	for {
 		n, errL := resp.Body.Read(buf)
@@ -134,6 +145,7 @@ func baixarUmaVez(url, destino string) error {
 				f.Close()
 				return err
 			}
+			h.Write(buf[:n])
 			feito += int64(n)
 			if time.Since(ultimo) > 100*time.Millisecond { // redraw ~10x a second, not per chunk
 				barra(float64(feito), float64(max(total, 0)), 0, 0)
@@ -151,6 +163,9 @@ func baixarUmaVez(url, destino string) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
+	if sha != "" && !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), sha) {
+		return errHash
+	}
 	return os.Rename(tmp, destino)
 }
 
@@ -164,24 +179,45 @@ func lerJSON(url string, v any) bool {
 	return json.NewDecoder(resp.Body).Decode(v) == nil
 }
 
-func releaseGDL() (string, string) {
+type release struct {
+	Tag    string `json:"tag_name"`
+	Assets []struct {
+		Nome   string `json:"name"`
+		URL    string `json:"browser_download_url"`
+		Digest string `json:"digest"` // "sha256:<hex>", computed by GitHub on upload
+	} `json:"assets"`
+}
+
+// releaseGDL: url, tag and SHA-256 of the newest gallery-dl release that ships a standalone build.
+func releaseGDL() (string, string, string) {
 	alvo := map[bool]string{true: "gallery-dl.exe", false: "gallery-dl.bin"}[WIN]
-	var rels []struct {
-		Tag    string `json:"tag_name"`
-		Assets []struct {
-			Nome string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
+	var rels []release
 	lerJSON(API_GDL, &rels)
 	for _, r := range rels {
 		for _, a := range r.Assets {
 			if a.Nome == alvo {
-				return a.URL, r.Tag
+				return a.URL, r.Tag, strings.TrimPrefix(a.Digest, "sha256:")
 			}
 		}
 	}
-	return GDL_RESERVA, ""
+	return GDL_RESERVA, "", ""
+}
+
+// asset: download url of prog and its SHA-256 as GitHub lists it ("" when the API can't be reached).
+func asset(prog string) (string, string) {
+	if prog == "gallery-dl" {
+		url, _, sha := releaseGDL()
+		return url, sha
+	}
+	url := map[string]string{"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
+	var rel release
+	lerJSON(map[string]string{"ffmpeg": API_FFMPEG, "deno": API_DENO, "yt-dlp": API_YTDLP}[prog], &rel)
+	for _, a := range rel.Assets {
+		if a.Nome == path.Base(url) {
+			return url, strings.TrimPrefix(a.Digest, "sha256:")
+		}
+	}
+	return url, ""
 }
 
 func roda(exe string, args ...string) bool {
@@ -199,18 +235,17 @@ func instalar(prog string) bool {
 	}
 	exe := exeDe(prog)
 	destino := filepath.Join(BIN, exe)
+	url, sha := asset(prog)
+	if sha == "" { // shortcut: unchecked when the API is down or rate-limited; refuse instead if that matters
+		fmt.Printf("    %s%s%s\n", YL, t("sem_hash", "x", prog), R)
+	}
 	if prog == "gallery-dl" || (prog == "yt-dlp" && !WIN) { // one file, ready to run
-		url := URL_YTDLP
-		if prog == "gallery-dl" {
-			url, _ = releaseGDL()
-		}
-		if !baixarArquivo(url, destino) {
+		if !baixarArquivo(url, destino, sha) {
 			return false
 		}
 	} else { // an archive: yt-dlp (Windows), ffmpeg, deno
-		url := map[string]string{"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
 		arq := filepath.Join(BIN, prog+"_download"+map[bool]string{true: ".tar.xz", false: ".zip"}[strings.HasSuffix(url, ".tar.xz")])
-		if !baixarArquivo(url, arq) {
+		if !baixarArquivo(url, arq, sha) {
 			return false
 		}
 		fmt.Printf("\r    %s%s%s", DM, t("extraindo"), R)
@@ -443,7 +478,7 @@ func estado(prog string) (string, string) {
 		lerJSON(API_DENO, &rel)
 		remoto = rel.Tag
 	default:
-		_, remoto = releaseGDL()
+		_, remoto, _ = releaseGDL()
 	}
 	local, remoto = strings.TrimPrefix(local, "v"), strings.TrimPrefix(remoto, "v")
 	if remoto == "" || local == "" {
