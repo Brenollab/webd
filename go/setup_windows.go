@@ -54,7 +54,14 @@ func copiarExe(de, para string) error {
 // instalarApp installs into ROOT, which main already pointed at pastaApp().
 func instalarApp() int {
 	exe, _ := os.Executable()
-	println2(t("inst_em", "x", ROOT))
+	switch v := versaoInstalada(); v {
+	case "":
+		println2(t("inst_em", "x", ROOT))
+	case VERSAO:
+		println2(t("inst_ja", "v", v, "x", ROOT))
+	default:
+		println2(t("inst_atu", "de", v, "v", VERSAO, "x", ROOT))
+	}
 	if alvo := filepath.Join(ROOT, "webd.exe"); !strings.EqualFold(exe, alvo) {
 		if err := copiarExe(exe, alvo); err != nil {
 			println2(RD + t("inst_aberto", "x", err) + R)
@@ -73,6 +80,17 @@ func instalarApp() int {
 	}
 	println2(DM + t("inst_onde", "x", ROOT) + R)
 	return 0
+}
+
+// versaoInstalada: the version already in ROOT, or "" when there is none.
+func versaoInstalada() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, CHAVE_APP, registry.QUERY_VALUE)
+	if err != nil || !existe(filepath.Join(ROOT, "webd.exe")) {
+		return ""
+	}
+	defer k.Close()
+	v, _, _ := k.GetStringValue("DisplayVersion")
+	return v
 }
 
 // registrarApp lists webd in Windows' Settings > Apps, with its own uninstall button.
