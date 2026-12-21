@@ -10,3 +10,6 @@ __pycache__/
 # Sobras de download interrompido
 *.part
 *.tmp
+
+# Saved folder and language of webd
+config.json
