@@ -18,6 +18,12 @@ $destino = Join-Path (Pasta-Downloads) 'webd'
 $exe = Join-Path $destino 'webd.exe'
 $zip = 'https://github.com/Brenollab/webd/archive/refs/heads/main.zip'
 
+# a clone of the repo may sit at this same path: never install over it, never delete it
+if (Test-Path (Join-Path $destino '.git')) {
+    Write-Host '  ' $destino "is webd's source code (a git clone): nothing changed."
+    exit 1
+}
+
 if ($Uninstall) {
     if (-not (Test-Path $destino)) { Write-Host '  webd is not installed.'; exit 0 }
     # never delete a folder that only happens to be called webd

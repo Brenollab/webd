@@ -23,6 +23,11 @@ tirar_linha() { # the PATH line this installer added, and only that one
     done
 }
 
+# a clone of the repo may sit at this same path: never install over it, never delete it
+if [ -e "$destino/.git" ]; then
+    echo "  $destino is webd's source code (a git clone): nothing changed."; exit 1
+fi
+
 if [ "$1" = "--uninstall" ] || [ "$1" = "--remover" ]; then
     if [ ! -d "$destino" ]; then echo "  webd is not installed."; exit 0; fi
     # never delete a folder that only happens to be called webd
