@@ -13,7 +13,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-VERSAO = "1.14"
+VERSAO = "1.15"
 BASE   = Path(__file__).resolve().parent
 # bin/ and config.json live next to webd.cmd, shared by every version
 ROOT   = BASE.parent if (BASE.parent / "webd.cmd").exists() else BASE
@@ -732,10 +732,13 @@ def _falha(msg):
     print(f"\r    {RD}✗ {msg}{R}\033[K")
 
 
-def rodar_ytdlp(cmd, quieto):
-    """Run yt-dlp, draw one progress line. Returns (ok, title, files, error)."""
+def rodar_ytdlp(cmd, quieto, cb=None):
+    """Run yt-dlp, draw one progress line. Returns (ok, title, files, error).
+    cb(event, data) gets proc/titulo/progresso events instead (the full-screen UI)."""
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          encoding="utf-8", errors="replace", env=_env())
+    if cb:
+        cb("proc", p)
     titulo, arquivos, erro = None, [], None
     try:
         for linha in p.stdout:
@@ -744,11 +747,16 @@ def rodar_ytdlp(cmd, quieto):
                 if titulo and not quieto:
                     _ok(Path(arquivos[-1]).name if arquivos else titulo)
                 titulo = linha[2:]
-                if not quieto:
+                if cb:
+                    cb("titulo", titulo)
+                elif not quieto:
                     print(f"  {BD}{titulo}{R}")
-            elif linha.startswith("@P") and not quieto:
+            elif linha.startswith("@P") and (cb or not quieto):
                 f, tot, est, vel, eta = (_num(x) for x in linha[2:].split("|"))
-                barra(f or 0, tot or est, vel, eta)
+                if cb:
+                    cb("progresso", (f or 0, tot or est, vel, eta))
+                else:
+                    barra(f or 0, tot or est, vel, eta)
             elif linha.startswith("@F"):
                 arquivos.append(linha[2:])
             elif "ERROR:" in linha:
@@ -760,7 +768,7 @@ def rodar_ytdlp(cmd, quieto):
     return p.returncode == 0, titulo, arquivos, erro
 
 
-def rodar_galeria(s, url, pasta, quieto):
+def rodar_galeria(s, url, pasta, quieto, cb=None):
     cmd = [achar("gallery-dl") or "gallery-dl", "-d", pasta, "--sleep-request", "0.5"]
     if s["n"]:
         cmd += ["--range", f"1-{s['n']}"]
@@ -775,37 +783,51 @@ def rodar_galeria(s, url, pasta, quieto):
         print(f"  {BD}{url}{R}")
     p = subprocess.Popen(cmd + [url], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, encoding="utf-8", errors="replace", env=_env())
-    n, erro = 0, None
+    if cb:
+        cb("proc", p)
+    n, erro, ultimo = 0, None, None
     try:
         for linha in p.stdout:
             linha = linha.strip()
             if "][error]" in linha:
                 erro = linha.split("]", 2)[-1].strip()
             elif linha and not linha.startswith(("#", "[")):
-                n += 1
-                if not quieto:
+                n, ultimo = n + 1, linha
+                if cb:
+                    cb("galeria", n)
+                elif not quieto:
                     print(f"\r    {DM}↓ {t('arquivos', n=n)}{R}\033[K", end="", flush=True)
         p.wait()
     finally:
         if p.poll() is None:
             p.kill()
-    return p.returncode == 0, url, [t("arquivos", n=n)], erro
+    # last saved path lets the UI point at the folder; the CLI shows the count
+    return p.returncode == 0, url, [ultimo if cb and ultimo else t("arquivos", n=n)], erro
 
 
-def baixar_um(s, url, pasta, quieto=False):
+def executar(s, url, pasta, quieto=False, cb=None):
+    """Download one link with a spec. Returns (ok, title, files, error)."""
     inicio = time.time() - 2
     if s["tipo"] == "galeria":
-        ok, titulo, arquivos, erro = rodar_galeria(s, url, pasta, quieto)
+        ok, titulo, arquivos, erro = rodar_galeria(s, url, pasta, quieto, cb)
     else:
         cmd, conv = cmd_ytdlp(s, url, pasta)
-        ok, titulo, arquivos, erro = rodar_ytdlp(cmd, quieto)
+        ok, titulo, arquivos, erro = rodar_ytdlp(cmd, quieto, cb)
         if ok and conv:
-            arquivos = [converter(a, conv[0], conv[1], s["abr"], quieto) for a in arquivos]
+            if cb:
+                cb("convertendo", conv[0])
+            arquivos = [converter(a, conv[0], conv[1], s["abr"], quieto or bool(cb))
+                        for a in arquivos]
             if not all(arquivos):
                 ok, erro = False, t("convertendo", x=conv[0]) + " " + t("falhou")
             arquivos = [str(a) for a in arquivos if a]
         if ok and s["tipo"] == "tr" and not converter_transcricoes(s["trf"], pasta, inicio):
             ok, erro = False, erro or t("sem_legenda")
+    return ok, titulo, arquivos, erro
+
+
+def baixar_um(s, url, pasta, quieto=False):
+    ok, titulo, arquivos, erro = executar(s, url, pasta, quieto)
     nome = Path(arquivos[-1]).name if arquivos else (titulo or url)
     if quieto:
         print(f"  {GR + '✓' if ok else RD + '✗'}{R} {nome if ok else url}"
@@ -1045,7 +1067,11 @@ def cli(args):
 def main(args):
     cmd = args[0].lower() if args else ""
     if not args:
-        interativo()
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            import tela  # full-screen UI; the line prompt stays for pipes
+            tela.rodar(sys.modules[__name__])
+        else:
+            interativo()
     elif cmd in ("-h", "--help", "ajuda", "help", "?"):
         print(f"\n  {BD}webd{R} {DM}{VERSAO}{R}\n\n{USO[CFG['lingua']]}")
         mostrar_ajuda(com_comandos=False)

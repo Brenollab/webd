@@ -5,17 +5,27 @@ sem instalar nada: ele mesmo baixa as ferramentas de que precisa (`yt-dlp`,
 `ffmpeg`, `gallery-dl`).
 
 ```
-  webd 1.14  ·  C:\Users\você\Downloads
-  cole um link  ·  ? ajuda  ·  q sair
+                    █ █ █ █▀▀ █▀▄ █▀▄
+                    █ █ █ █▀▀ █▀▄ █ █
+                     ▀ ▀  ▀▀▀ ▀▀  ▀▀
 
-  link › https://youtu.be/…
-  Enter = melhor vídeo  ·  ? formatos  ·  f formatos deste link  ·  v volta
-  formato › mp3 320k
+                  cole. escolha. pronto.
 
-  Nome do vídeo
-    ━━━━━━━━━━━━━━━━━━──────   74%  12.3 MB/s  0:04
-    ✓ Nome do vídeo.mp3
+                                      ╭─ vídeo áudio extras ─────────╮
+Me at the zoo                         │    ♪ mp3    toca em tudo     │
+                                      │    ♪ m4a    leve, celular    │
+▸ YouTube · 0:19 · jawed              │  ❯ ♪ ogg    vorbis, livre    │
+                                      │    ♪ opus   menor, ótimo     │
+                                      │    ♪ flac   sem perda        │
+                                      ╰──────────────────────────────╯
+
+       ↑↓ escolher  ·  ←→ aba  ·  ↵ baixar  ·  esc voltar
 ```
+
+Cole o link, escolha numa lista, pronto. Tem três abas:
+- **vídeo**: resoluções, com tamanho; `⇥` troca o formato entre 13 opções (mp4, mkv, webm, mov, avi, gif…);
+- **áudio**: 19 formatos, de mp3, ogg e flac a wma e amr;
+- **extras**: legenda, transcrição, capa, info, comentários e galeria de imagens.
 
 ---
 
@@ -23,7 +33,7 @@ sem instalar nada: ele mesmo baixa as ferramentas de que precisa (`yt-dlp`,
 
 Precisa de **Python 3.8+**. Só isso.
 
-- **Dois cliques** em `webd.cmd` (ou em `1.14/webd.py`) abre o modo interativo.
+- **Dois cliques** em `webd.cmd` (ou em `1.15/webd.py`) abre a tela de colar link.
 - **No cmd:** rode `webd path` uma vez e depois, em qualquer cmd novo, só `webd`.
 
 Na primeira vez ele pergunta se pode baixar o `yt-dlp` e o `ffmpeg` para a pasta
@@ -38,7 +48,7 @@ Na primeira vez ele pergunta se pode baixar o `yt-dlp` e o `ffmpeg` para a pasta
 ## Pelo cmd
 
 ```
-webd                              modo interativo
+webd                              tela de colar link (^p pasta, ^l idioma, ↑ histórico)
 webd LINK                         melhor vídeo (mp4, H.264 quando dá)
 webd LINK mp3 320k                formato por palavras
 webd LINK1 LINK2 LINK3 -j 3       três ao mesmo tempo
@@ -111,10 +121,13 @@ criptografado e o `yt-dlp` não quebra DRM.
 
 ```
 webd.cmd          atalho: dois cliques ou "webd" no cmd (roda a versão atual)
-1.14/
-  webd.py         o programa
+1.15/
+  webd.py         o programa (comandos, formatos, downloads)
+  tela.py         a tela cheia de quando roda sem argumentos
   teste_webd.py   checagem do leitor de formatos (python teste_webd.py)
-  NOTAS.md        como funciona por dentro e o que mudou da 1.13
+  teste_tela.py   roda a tela com teclas falsas e downloads reais
+  NOTAS.md        como funciona por dentro e o que mudou da 1.14
+1.14/             versão anterior (prompt de texto link › formato ›)
 bin/              ferramentas baixadas, uma cópia só para todas as versões (fora do git)
 config.json       pasta e idioma salvos (fora do git)
 1.13/             versão anterior (menus de tecla), ainda funciona, com o próprio bin/
@@ -128,6 +141,10 @@ A pasta `bin/` **não** está no repositório: são ~300 MB de executáveis, o
 ---
 
 ## Licença e uso
+
+O visual da tela (logo de blocos, caixa com botão, painel de escolha, atalhos
+no rodapé) foi inspirado no [yoinks](https://github.com/pablostanley/yoinks),
+de Pablo Stanley, licença MIT. O código aqui é próprio, em Python.
 
 Ferramenta pessoal. Baixe só o que você tem direito de baixar: conteúdo
 próprio, material livre ou com permissão de quem publicou. Respeitar os termos
