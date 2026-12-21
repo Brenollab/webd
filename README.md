@@ -27,7 +27,7 @@ Precisa de **Python 3.8+**. Só isso.
 - **No cmd:** rode `webd path` uma vez e depois, em qualquer cmd novo, só `webd`.
 
 Na primeira vez ele pergunta se pode baixar o `yt-dlp` e o `ffmpeg` para a pasta
-`1.14/bin/`, **sem pip e sem admin**. Para desfazer: `webd remover`.
+`bin/` (na raiz, usada por todas as versões), **sem pip e sem admin**. Para desfazer: `webd remover`.
 
 > Se o `yt-dlp.exe` sumir logo depois de baixar, é o Windows Defender apagando
 > por engano (falso positivo conhecido). Adicione a pasta `bin` às exclusões e
@@ -115,8 +115,9 @@ webd.cmd          atalho: dois cliques ou "webd" no cmd (roda a versão atual)
   webd.py         o programa
   teste_webd.py   checagem do leitor de formatos (python teste_webd.py)
   NOTAS.md        como funciona por dentro e o que mudou da 1.13
-  bin/            ferramentas baixadas (fora do repositório)
-1.13/             versão anterior (menus de tecla), ainda funciona
+bin/              ferramentas baixadas, uma cópia só para todas as versões (fora do git)
+config.json       pasta e idioma salvos (fora do git)
+1.13/             versão anterior (menus de tecla), ainda funciona, com o próprio bin/
 1.1-1.12/         versões antigas, para histórico
 outros/           colinha de comandos yt-dlp e requisitos
 ```

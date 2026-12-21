@@ -36,3 +36,16 @@ assert conv is None and cmd[cmd.index("--audio-format") + 1] == "vorbis"
 cmd, _ = webd.cmd_ytdlp(spec("4k webm"), "https://x", "C:/tmp")
 assert cmd[cmd.index("-f") + 1].startswith("bv[height<=2160][ext=webm]")
 print("ok")
+
+# bugs found in the 1.14 review
+assert webd._eh_url("youtu.be/abc") and webd._eh_url("https://x.com/a")
+assert not webd._eh_url("mp3") and not webd._eh_url("1080")
+assert webd.montar(["zip"])[1] and webd.montar(["mp3", "10"])[1]
+assert not webd.montar(["galeria", "zip", "10"])[1]
+s, _ = webd.montar(["mp3"], "251")
+cmd, _ = webd.cmd_ytdlp(s, "https://x", "C:/tmp")
+assert cmd[cmd.index("-f") + 1] == "251"
+cmd, _ = webd.cmd_ytdlp(spec("flv"), "https://x", "C:/tmp")
+assert "-S" in cmd
+assert webd.BIN == webd.ROOT / "bin"
+print("ok 2")

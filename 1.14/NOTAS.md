@@ -20,6 +20,11 @@ Só documentação: o programa não lê nada daqui.
 - **Progresso numa linha só** (barra, %, velocidade, tempo) no lugar do texto
   cru do yt-dlp.
 - **Pasta e idioma ficam salvos** em `config.json` (fora do git).
+- **`bin/` e `config.json` ficam na raiz**, ao lado do `webd.cmd`, e valem para
+  todas as versões a partir da 1.14. Assim cada versão nova não copia mais
+  ~370 MB de ferramentas (a pasta do projeto fica bem abaixo de 3 GB).
+- `comentarios` pega os 1.000 primeiros (os mais relevantes): todos os de um
+  vídeo grande levam horas.
 - `f` no prompt de formato (ou `-F` no cmd) mostra os formatos reais do link e
   aceita o id (`137+140`).
 

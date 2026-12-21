@@ -15,8 +15,10 @@ from pathlib import Path
 
 VERSAO = "1.14"
 BASE   = Path(__file__).resolve().parent
-BIN    = BASE / "bin"
-CONFIG = BASE / "config.json"
+# bin/ and config.json live next to webd.cmd, shared by every version
+ROOT   = BASE.parent if (BASE.parent / "webd.cmd").exists() else BASE
+BIN    = ROOT / "bin"
+CONFIG = ROOT / "config.json"
 WIN    = os.name == "nt"
 
 R, BD, DM = "\033[0m", "\033[1m", "\033[2m"
@@ -90,6 +92,8 @@ TXT = {
         "path_ja":     "já está no PATH",
         "path_nix":    "Adicione {x} ao PATH no seu shell.",
         "cancelado":   "cancelado",
+        "sem_legenda": "o vídeo não tem legenda",
+        "so_galeria":  "{x} só vale com galeria",
         "tchau":       "até mais",
         "erro_fatal":  "Erro inesperado. Enter fecha.",
     },
@@ -133,6 +137,8 @@ TXT = {
         "path_ja":     "already on PATH",
         "path_nix":    "Add {x} to PATH in your shell.",
         "cancelado":   "canceled",
+        "sem_legenda": "the video has no captions",
+        "so_galeria":  "{x} only works with gallery",
         "tchau":       "bye",
         "erro_fatal":  "Unexpected error. Enter closes.",
     },
@@ -181,7 +187,8 @@ COMANDOS = {
     "pt": "p pasta  ·  i ferramentas  ·  s sites  ·  l language  ·  q sair",
     "en": "p folder  ·  i tools  ·  s sites  ·  l idioma  ·  q quit",
 }
-USO = """\
+USO = {
+    "pt": """\
   webd                        abre o modo interativo
   webd LINK [LINK…] [formato] baixa direto     ex.: webd https://… mp3 320k
   webd LINK -F                lista os formatos que o site oferece
@@ -192,7 +199,20 @@ USO = """\
   webd instalar | atualizar | remover    yt-dlp, ffmpeg e gallery-dl em bin/
   webd sites [filtro]         sites suportados
   webd path                   coloca o webd no PATH (Windows)
-"""
+""",
+    "en": """\
+  webd                        opens interactive mode
+  webd LINK [LINK…] [format]  downloads right away   e.g.: webd https://… mp3 320k
+  webd LINK -F                lists the formats the site offers
+  webd LINK -f 137+140        downloads an id from that list
+      -o FOLDER               saves to another folder (this time only)
+      -j 3                    downloads 3 links at once
+  webd formats                every format word
+  webd install | update | uninstall    yt-dlp, ffmpeg and gallery-dl in bin/
+  webd sites [filter]         supported sites
+  webd path                   puts webd on PATH (Windows)
+""",
+}
 
 
 # --- format vocabulary -----------------------------------------------------
@@ -312,6 +332,9 @@ def montar(tokens, fmt_id=None):
         s["ext"] = ext_de(AUD_YT) or ext_de(AUD_FF) or ("mp3" if s["abr"] else None)
     else:
         s["ext"] = ext_de(VID_YT) or ext_de(VID_FF) or ("mp4" if not fmt_id else None)
+    if s["tipo"] != "galeria":
+        soltos = sorted(s["mods"] & {"zip", "cbz", "meta", "grandes", "refazer"})
+        erros += [t("so_galeria", x=x) for x in soltos + ([str(s["n"])] if s["n"] else [])]
     return s, erros
 
 
@@ -585,12 +608,14 @@ def cmd_ytdlp(s, url, pasta):
     elif tipo == "desc":
         c += ["--skip-download", "--write-description"]
     elif tipo == "comentarios":
-        c += ["--skip-download", "--write-comments", "--write-info-json"]
+        # all comments of a big video take hours: keep the first 1000 (top ones)
+        c += ["--skip-download", "--write-comments", "--write-info-json",
+              "--extractor-args", "youtube:max_comments=1000"]
     elif tipo == "tr" and not s["com_video"]:
         c += ["--skip-download", *SUB_FLAGS, "--sub-format", "json3"]
     elif tipo == "audio":
         if ext in AUD_YT:
-            c += ["-f", "ba/b", "-x", "--audio-format", AUD_YT[ext],
+            c += ["-f", s["fmt"] or "ba/b", "-x", "--audio-format", AUD_YT[ext],
                   "--audio-quality", (s["abr"] or "0").upper()]
         else:
             c += ["-f", s["fmt"] or "ba/b"]
@@ -598,7 +623,7 @@ def cmd_ytdlp(s, url, pasta):
                 conv = (ext, AUD_FF[ext])
     else:
         c += ["-f", _seletor(s)]
-        if ext in ("mp4", "mov") and not s["fmt"]:
+        if ext in ("mp4", "mov", "flv", "avi") and not s["fmt"]:
             # same resolution: prefer H.264/AAC, which every player opens
             c += ["-S", "res,fps,vcodec:h264,acodec:aac"]
         if tipo == "tr":
@@ -628,12 +653,13 @@ def cmd_ytdlp(s, url, pasta):
     return c + [url], conv
 
 
-def converter(arq, ext, tentativas, abr):
+def converter(arq, ext, tentativas, abr, quieto=False):
     src = Path(arq)
     if src.suffix.lower() == "." + ext or not src.exists():
         return src
     dst = src.with_suffix("." + ext)
-    print(f"\r    {DM}{t('convertendo', x=ext)}{R}\033[K", end="", flush=True)
+    if not quieto:
+        print(f"\r    {DM}{t('convertendo', x=ext)}{R}\033[K", end="", flush=True)
     for args in tentativas:
         if abr and "-vn" in args:
             if "-b:a" in args:
@@ -774,12 +800,12 @@ def baixar_um(s, url, pasta, quieto=False):
         cmd, conv = cmd_ytdlp(s, url, pasta)
         ok, titulo, arquivos, erro = rodar_ytdlp(cmd, quieto)
         if ok and conv:
-            arquivos = [converter(a, conv[0], conv[1], s["abr"]) for a in arquivos]
+            arquivos = [converter(a, conv[0], conv[1], s["abr"], quieto) for a in arquivos]
             if not all(arquivos):
                 ok, erro = False, t("convertendo", x=conv[0]) + " " + t("falhou")
             arquivos = [str(a) for a in arquivos if a]
         if ok and s["tipo"] == "tr" and not converter_transcricoes(s["trf"], pasta, inicio):
-            ok, erro = False, erro or "sem legenda / no captions"
+            ok, erro = False, erro or t("sem_legenda")
     nome = Path(arquivos[-1]).name if arquivos else (titulo or url)
     if quieto:
         print(f"  {GR + '✓' if ok else RD + '✗'}{R} {nome if ok else url}"
@@ -849,7 +875,7 @@ def sites(filtro="", todos=False):
 
 
 def por_no_path():
-    alvo = BASE.parent if (BASE.parent / "webd.cmd").exists() else BASE
+    alvo = ROOT
     if not WIN:
         print(f"  {t('path_nix', x=alvo)}")
         return
@@ -890,7 +916,7 @@ def cabecalho():
 
 
 def _eh_url(x):
-    return "://" in x or x.lower().startswith("www.")
+    return "://" in x or bool(re.match(r"[\w-]+(\.[\w-]+)+/", x))
 
 
 def ler(rotulo):
@@ -1002,7 +1028,7 @@ def cli(args):
             palavras.append(a)
         i += 1
     if not urls:
-        print(f"  {RD}{t('nao_conheco', x=' '.join(args))}{R}\n\n{USO}")
+        print(f"  {RD}{t('nao_conheco', x=' '.join(args))}{R}\n\n{USO[CFG['lingua']]}")
         return 2
     if listar:
         for u in urls:
@@ -1021,7 +1047,7 @@ def main(args):
     if not args:
         interativo()
     elif cmd in ("-h", "--help", "ajuda", "help", "?"):
-        print(f"\n  {BD}webd{R} {DM}{VERSAO}{R}\n\n{USO}")
+        print(f"\n  {BD}webd{R} {DM}{VERSAO}{R}\n\n{USO[CFG['lingua']]}")
         mostrar_ajuda(com_comandos=False)
     elif cmd in ("-v", "--version", "versao"):
         print(f"webd {VERSAO}")
@@ -1053,7 +1079,7 @@ if __name__ == "__main__":
         pass
     try:
         sys.exit(main(sys.argv[1:]))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         print(f"\n  {DM}{t('tchau')}{R}")
     except Exception:
         import traceback
