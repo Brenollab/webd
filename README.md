@@ -14,6 +14,8 @@ Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portugues
 
 - **1800+ sites** through [yt-dlp](https://github.com/yt-dlp/yt-dlp): YouTube, X, Instagram, TikTok, SoundCloud…
 - **13 video and 19 audio formats**, plus subtitles, transcripts, thumbnails, comments and image galleries.
+- **Up to three downloads at once**, each with its own format and file name.
+- **Shows the video size before you download**, by resolution and format (except formats that need re-encoding, like wmv and gif).
 - **Fetches its own tools** (yt-dlp, ffmpeg, gallery-dl, deno) and checks each one's SHA-256.
 - **Leaves nothing behind:** one folder, nothing running in the background, a clean uninstall.
 
@@ -34,6 +36,8 @@ curl -fsSL https://raw.githubusercontent.com/Brenollab/webd/main/install.sh | sh
 Everything goes into one folder, `Downloads/webd`: the program, its tools, settings, history and
 caches. Open a **new** terminal and type `webd`. Closing the window stops everything webd started.
 
+To update webd, run the same install command again: tools, settings and history are kept.
+
 Uninstall removes that folder and the PATH entry. Your downloads stay in `Downloads`:
 
 ```powershell
@@ -51,8 +55,11 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 `webd` on its own opens the screen above. Click the buttons or use the keys: `^p` settings,
 `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
-On the format list, a click selects and a double click downloads (can be turned off in the settings); `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
-While something downloads, press Enter to add another link: up to three run at once.
+On the format list, a click selects and a double click downloads (you can turn that off in the
+settings). `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
+
+While something downloads, Enter adds another link: three run at once and the rest wait in line.
+`x` cancels the selected one, `Esc` cancels them all.
 
 ```
 webd LINK                     best video (mp4)
@@ -61,8 +68,9 @@ webd LINK1 LINK2 -j 2         two at once
 webd LINK -o D:\Music flac    another folder, this time only
 webd LINK -F                  formats the site offers
 webd formats                  every format word
-webd tools                    tool versions
-webd update | uninstall
+webd tools                    versions of yt-dlp, ffmpeg, gallery-dl and deno
+webd update | uninstall       those tools only, not webd itself
+webd path                     put webd on PATH (Windows)
 ```
 
 | kind | words |
