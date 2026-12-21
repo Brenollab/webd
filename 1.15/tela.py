@@ -82,7 +82,9 @@ PLATAFORMAS = {"youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X / Tw
                "vimeo.com": "Vimeo", "twitch.tv": "Twitch", "reddit.com": "Reddit",
                "facebook.com": "Facebook", "soundcloud.com": "SoundCloud",
                "bandcamp.com": "Bandcamp", "pinterest.com": "Pinterest"}
-GIRA = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+GIRA = "╭╮╯╰"  # a rounded corner going around
+# the classic console font (Consolas) lacks these; Windows Terminal falls back to other fonts
+SIMPLES = {"❯": "›", "✓": "√", "✗": "×", "▶": "►", "◆": "♦", "↵": "enter", "⇥": "tab"}
 DM, BD, INV = "\033[2m", "\033[1m", "\033[7m"
 
 
@@ -249,7 +251,7 @@ class App:
         self.fase, self.texto, self.aviso, self.urls = "input", "", "", []
         self.info, self.aba, self.sel, self.ext_v, self.playlist = None, 0, [0, 0, 0], 0, False
         self.proc, self.gen, self.prog, self.resultado, self.erro = None, 0, {}, None, ""
-        self.erro_galeria = False
+        self.erro_galeria, self.saindo = False, False
         self.hist_i, self.fim, self.inicio = -1, False, time.time()
         self.delays = [[(hash((r, c)) % 450) / 1000 for c in range(len(LOGO[0]))] for r in range(3)]
         self.clip = area_transf()
@@ -311,7 +313,8 @@ class App:
             except ValueError:
                 pass
             linhas = [l for l in err.splitlines() if "ERROR:" in l] or err.splitlines() or ["?"]
-            self.mostrar_erro(linhas[-1].split("ERROR:", 1)[-1].strip(), galeria=True)
+            self.mostrar_erro(W.explicar(linhas[-1].split("ERROR:", 1)[-1].strip()), galeria=True)
+            W.marcar(url, "erro", self.erro)
 
         threading.Thread(target=tarefa, daemon=True).start()
 
@@ -345,17 +348,26 @@ class App:
             elif ev == "galeria":
                 pr["arqs"] = dado
 
+        urls = list(self.urls)
+        for u in urls:
+            W.marcar(u, "fila")
+
         def tarefa():
             res = []
             try:
                 Path(pasta).mkdir(parents=True, exist_ok=True)
-                for i, u in enumerate(self.urls):
+                for i, u in enumerate(urls):
                     self.prog.update(i=i, dados=None, conv=None)
                     res.append(W.executar(spec, u, pasta, quieto=True, cb=cb))
                     if gen != self.gen:
-                        return
+                        if not self.saindo:  # esc: canceled on purpose, nothing to log
+                            for x in urls[i:]:
+                                W.marcar(x, "tirar")
+                        return  # quitting: the links stay queued and go to webd.log
+                    W.marcar(u, "ok" if res[-1][0] else "erro", res[-1][3])
             except Exception as e:  # keep the UI alive, show what broke
                 res.append((False, None, [], str(e)))
+                W.marcar(urls[len(res) - 1], "erro", str(e))
             if gen != self.gen:
                 return
             ok = [r for r in res if r[0]]
@@ -377,9 +389,13 @@ class App:
     def cancelar(self):
         self.gen += 1
         if self.proc and self.proc.poll() is None:
+            if W.WIN:  # the whole tree: yt-dlp also starts ffmpeg
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.proc.kill()
         if self.fase == "baixando":  # drop the half-written files of this run
-            for f in Path(W.CFG["pasta"]).glob("*.part"):
+            raiz = Path(W.CFG["pasta"])  # playlists and transcripts write one folder down
+            for f in [*raiz.glob("*.part"), *raiz.glob("*/*.part")]:
                 try:
                     if f.stat().st_mtime >= self.inicio - 1:
                         f.unlink()
@@ -442,8 +458,10 @@ class App:
                 self.texto = self.texto[:-1]
             elif k == "\x15":  # ^u clears the line
                 self.texto = ""
-            elif k == "\t" and f == "input" and self.clip and not self.texto:
-                self.texto = self.clip
+            elif k == "\t" and f == "input" and not self.texto:
+                self.clip = area_transf()  # what is copied now, not when the screen opened
+                if W._eh_url(self.clip):
+                    self.texto = self.clip
             elif k in ("up", "down") and f == "input" and hist:
                 self.hist_i = max(-1, min(len(hist) - 1, self.hist_i + (1 if k == "up" else -1)))
                 self.texto = hist[self.hist_i] if self.hist_i >= 0 else ""
@@ -501,11 +519,12 @@ class App:
     def abrir_pasta(self):
         arq = self.resultado["arq"]
         try:
-            if W.WIN:
-                if os.path.isfile(arq):
-                    subprocess.Popen(["explorer", "/select,", arq])
-                else:
-                    os.startfile(W.CFG["pasta"])
+            if W.WIN:  # breakaway: the window must outlive webd (it kills its own job)
+                alvo = ["/select,", arq] if os.path.isfile(arq) else [W.CFG["pasta"]]
+                try:
+                    subprocess.Popen(["explorer", *alvo], creationflags=0x01000000)
+                except OSError:  # an outer job may forbid breakaway
+                    subprocess.Popen(["explorer", *alvo])
             else:
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open",
                                   W.CFG["pasta"]], stderr=subprocess.DEVNULL)
@@ -541,19 +560,17 @@ class App:
         return h + [("esc", tx("voltar"))]
 
     def caixa(self, titulo, conteudo, largura, botao=None, apagado=False):
-        """Input frame with the title on the border and an optional button stuck to the right."""
-        cauda = max(0, largura - 2 - larg(titulo) - 3)
-        bw = larg(botao) + 4 if botao else 0
-        cor = DM if apagado else BD
-        topo = [("╭─ ", DM), (titulo, ""), (" " + "─" * cauda + ("─" if botao else "╮"), DM)]
-        meio = [("│ ", DM), ("❯ ", "")] + conteudo
-        base = [("╰" + "─" * (largura - 2) + ("─" if botao else "╯"), DM)]
+        """Rounded input frame, title on the border; the button is a rounded cell glued to its right."""
+        cauda = max(0, largura - 5 - larg(titulo))
+        fim = ("┬", "│", "┴") if botao else ("╮", "│", "╯")
+        topo = [("╭─ ", DM), (titulo, ""), (" " + "─" * cauda + fim[0], DM)]
+        meio = [("│ ", DM), ("❯ ", "")] + conteudo + [(" " + fim[1], DM)]
+        base = [("╰" + "─" * (largura - 2) + fim[2], DM)]
         if botao:
-            topo.append(("▄" * bw, cor))
-            meio.append((f"  {botao}  ", DM if apagado else INV + BD))
-            base.append(("▀" * bw, cor))
-        else:
-            meio.append((" │", DM))
+            bw, cor = larg(botao) + 4, DM if apagado else ""
+            topo.append(("─" * bw + "╮", cor))
+            meio += [(f"  {botao}  ", DM if apagado else BD), ("│", cor)]
+            base.append(("─" * bw + "╯", cor))
         return [topo, meio, base]
 
     def campo(self, n, placeholder):
@@ -566,7 +583,7 @@ class App:
 
     def quadro(self, cols, rows):
         t = time.time()
-        gira = GIRA[int(t * 12) % len(GIRA)]
+        gira = GIRA[int(t * 8) % len(GIRA)]
         linhas = []
         # logo: each glyph flickers in ░ → ▒ → solid on start
         dt = t - self.t0
@@ -588,7 +605,7 @@ class App:
         if f in ("input", "pasta"):
             tit = tx("pasta_tit") if f == "pasta" else tx("cole")
             ph = "https://youtube.com/watch?v=…" if f == "input" else ""
-            linhas += self.caixa(tit, self.campo(bw - (4 if f == "input" else 6), ph), bw,
+            linhas += self.caixa(tit, self.campo(bw - 6, ph), bw,
                                  None if f == "pasta" else tx("botao"))
             if self.aviso:
                 linhas.append([("✗ " + self.aviso, DM)])
@@ -596,8 +613,8 @@ class App:
                 linhas.append([(tx("clip_ok") if self.texto == self.clip else tx("clip"), DM)]
                               if self.texto in ("", self.clip) else [])
         elif f == "probe":
-            url = corta(" ".join(self.urls), bw - 5)
-            linhas += self.caixa(plataforma(self.urls[0]), [(url.ljust(bw - 4), DM)], bw,
+            url = corta(" ".join(self.urls), bw - 6)
+            linhas += self.caixa(plataforma(self.urls[0]), [(url + " " * (bw - 6 - larg(url)), DM)], bw,
                                  tx("botao"), apagado=True)
         elif f == "escolha":
             linhas += self.painel_escolha(cols, rows)
@@ -689,7 +706,7 @@ class App:
         d = pr.get("dados")
         if pr.get("conv") or (d and d[1] and d[0] >= d[1] and pr.get("parte", 0) >= 1):
             msg = W.t("convertendo", x=pr["conv"]) if pr.get("conv") else tx("processando")
-            out += [[("█" * 30, BD), (" 100%", "")], [], [(gira + " ", ""), (msg, DM)]]
+            out += [[("━" * 30, BD), (" 100%", "")], [], [(gira + " ", ""), (msg, DM)]]
         elif "arqs" in pr:
             out += [[(gira + " ", ""), (W.t("arquivos", n=pr["arqs"]), DM)], [], []]
         elif d and d[1]:
@@ -697,12 +714,12 @@ class App:
             k = round(frac * 30)
             meta = [tx("parte", n=pr["parte"] + 1) if pr.get("parte") else "",
                     f"{W._tam(d[2])}/s" if d[2] else "", tx("resta", x=hms(d[3])) if d[3] else ""]
-            out += [[("█" * k, BD), ("░" * (30 - k), DM), (f" {round(frac * 100):>3}%", "")], [],
+            out += [[("━" * k, BD), ("─" * (30 - k), DM), (f" {round(frac * 100):>3}%", "")], [],
                     [("  ·  ".join(x for x in meta if x) or " ", DM)]]
         elif d:
             out += [[(gira + " ", ""), (W._tam(d[0]), DM)], [], []]
         else:
-            out += [[("░" * 30, DM), ("   0%", "")], [], [(gira + " ", ""), (tx("comecando"), DM)]]
+            out += [[("─" * 30, DM), ("   0%", "")], [], [(gira + " ", ""), (tx("comecando"), DM)]]
         return out
 
     def desenhar(self):
@@ -716,6 +733,9 @@ class App:
             pad = max(0, (cols - larg(pinta_plano(segs))) // 2)
             out.append(f"\033[{r + 1};1H\033[2K" + " " * pad + pinta(segs))
         quadro = "".join(out)
+        if W.WIN and not os.environ.get("WT_SESSION"):
+            for a, b in SIMPLES.items():
+                quadro = quadro.replace(a, b)
         if quadro != self.ultimo:
             sys.stdout.write(quadro)
             sys.stdout.flush()
@@ -741,7 +761,8 @@ def rodar(webd):
             # a burst of keys into an empty box is a paste: a link goes straight to download
             colou = app.fase == "input" and not app.texto and len(ks) > 8
             for k in ks:
-                if colou and k == "\r":
+                if colou and k in ("\r", "\n"):  # one link per line: keep them apart
+                    app.texto += " "
                     continue
                 app.tecla(k)
             if colou and W._eh_url(app.texto.strip()):
@@ -750,6 +771,7 @@ def rodar(webd):
     except KeyboardInterrupt:
         pass
     finally:
+        app.saindo = True
         app.cancelar()
         sair_tela()
     print(f"  {DM}{W.t('tchau')}\033[0m")

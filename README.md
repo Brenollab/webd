@@ -33,6 +33,26 @@ Cole o link, escolha numa lista, pronto. Tem três abas:
 
 Precisa de **Python 3.8+**. Só isso.
 
+**Instalar com uma linha** (PowerShell, sem admin), como o `npm install -g` do yoinks:
+
+```powershell
+irm https://raw.githubusercontent.com/Brenollab/download-WEB/main/instalar.ps1 | iex
+```
+
+Instala em `%LOCALAPPDATA%\webd`, baixa yt-dlp, ffmpeg e gallery-dl, põe `webd` no PATH
+e oferece instalar o Python pelo winget se faltar. Nada fica rodando em segundo plano: o
+webd só existe enquanto a janela está aberta, e fechar mata tudo o que ele abriu. Para
+desinstalar:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\webd\instalar.ps1" -Remover
+```
+
+> A linha acima só funciona com o repositório público. Com ele privado, baixe o
+> projeto e rode `powershell -ExecutionPolicy Bypass -File instalar.ps1` na pasta.
+
+Sem instalar:
+
 - **Dois cliques** em `webd.cmd` (ou em `1.15/webd.py`) abre a tela de colar link.
 - **No cmd:** rode `webd path` uma vez e depois, em qualquer cmd novo, só `webd`.
 
@@ -121,17 +141,16 @@ criptografado e o `yt-dlp` não quebra DRM.
 
 ```
 webd.cmd          atalho: dois cliques ou "webd" no cmd (roda a versão atual)
+instalar.ps1      instalador de uma linha (e -Remover para desinstalar)
 1.15/
   webd.py         o programa (comandos, formatos, downloads)
   tela.py         a tela cheia de quando roda sem argumentos
   teste_webd.py   checagem do leitor de formatos (python teste_webd.py)
   teste_tela.py   roda a tela com teclas falsas e downloads reais
   NOTAS.md        como funciona por dentro e o que mudou da 1.14
-1.14/             versão anterior (prompt de texto link › formato ›)
-bin/              ferramentas baixadas, uma cópia só para todas as versões (fora do git)
-config.json       pasta e idioma salvos (fora do git)
-1.13/             versão anterior (menus de tecla), ainda funciona, com o próprio bin/
-1.1-1.12/         versões antigas, para histórico
+bin/              ferramentas baixadas (fora do git)
+config.json       pasta, idioma e histórico salvos (fora do git)
+webd.log          links que não terminaram ou deram erro, anotados ao fechar (fora do git)
 outros/           colinha de comandos yt-dlp e requisitos
 ```
 

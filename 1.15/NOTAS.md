@@ -29,6 +29,30 @@ Só documentação: o programa não lê nada daqui.
 - Ctrl+C na tela fecha direto, sem o "Deseja finalizar o arquivo em lotes?"
   do cmd.
 
+## Depois, na mesma versão
+
+- **Tudo arredondado:**
+  - o botão virou uma célula `╭──╮` colada na caixa do link (`┬ ┴`), em vez do bloco quadrado;
+  - a barra de progresso usa `━──`;
+  - o indicador de carregamento é um canto que gira (`╭╮╯╰`).
+- **cmd clássico:** a fonte Consolas não tem `❯ ✓ ✗ ▶ ◆ ↵ ⇥` nem o braille do
+  indicador. Fora do Windows Terminal (sem `WT_SESSION`) a tela troca esses
+  símbolos por `› √ × ► ♦ enter tab`.
+- **Fechar mata tudo:**
+  - o webd entra num Job Object do Windows com KILL_ON_JOB_CLOSE, então yt-dlp, ffmpeg e gallery-dl morrem junto, até fechando no X;
+  - o `esc` mata a árvore inteira com `taskkill /T`;
+  - Ctrl+C na tela fecha sem a pergunta do cmd.
+- **`webd.log`** (na pasta do webd, fora do git): ao fechar, anota os links que
+  não terminaram e os que deram erro. Cancelar com `esc` é de propósito e não
+  entra no log.
+- **Instalador** `instalar.ps1`, de uma linha. Também tem `webd path --tirar`.
+- **Bugs que o debug achou:**
+  - Num Windows novo o Python não conseguia baixar do GitHub (CERTIFICATE_VERIFY_FAILED). Agora usa o `curl.exe` do Windows como reserva. Apareceu no teste no Windows Sandbox.
+  - Colar vários links em linhas separadas juntava todos num só.
+  - `esc` deixava `.part` nas subpastas (playlist e transcrição).
+  - O ⇥ colava o link que estava copiado quando a tela abriu, não o atual.
+  - O erro "Sign in to confirm you're not a bot" virou uma dica: `LINK chrome`.
+
 ## O que não tem (de propósito)
 
 - Clique de mouse e o brilho animado que passa pelo logo (o yoinks tem). Aqui

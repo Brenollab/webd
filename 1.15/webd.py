@@ -90,12 +90,20 @@ TXT = {
         "sites_n":     "{n} sites",
         "path_ok":     "pronto: abra um cmd novo e digite  webd",
         "path_ja":     "já está no PATH",
+        "path_fora":   "tirado do PATH",
         "path_nix":    "Adicione {x} ao PATH no seu shell.",
         "cancelado":   "cancelado",
         "sem_legenda": "o vídeo não tem legenda",
         "so_galeria":  "{x} só vale com galeria",
         "tchau":       "até mais",
         "erro_fatal":  "Erro inesperado. Enter fecha.",
+        "log_fechou":  "webd fechado",
+        "pede_login":  "o site pediu login: repita com o nome do seu navegador, "
+                       "ex.  LINK chrome  (usa os cookies dele)",
+        "log_janela":  "janela fechada",
+        "log_faltam":  "não terminaram:",
+        "log_erros":   "deram erro:",
+        "log_salvo":   "links pendentes ou com erro salvos em {x}",
     },
     "en": {
         "dica":        "paste a link  ·  ? help  ·  q quit",
@@ -135,14 +143,111 @@ TXT = {
         "sites_n":     "{n} sites",
         "path_ok":     "done: open a new cmd and type  webd",
         "path_ja":     "already on PATH",
+        "path_fora":   "removed from PATH",
         "path_nix":    "Add {x} to PATH in your shell.",
         "cancelado":   "canceled",
         "sem_legenda": "the video has no captions",
         "so_galeria":  "{x} only works with gallery",
         "tchau":       "bye",
         "erro_fatal":  "Unexpected error. Enter closes.",
+        "log_fechou":  "webd closed",
+        "pede_login":  "the site asked to sign in: retry with your browser's name, "
+                       "e.g.  LINK chrome  (uses its cookies)",
+        "log_janela":  "window closed",
+        "log_faltam":  "did not finish:",
+        "log_erros":   "failed:",
+        "log_salvo":   "pending or failed links saved to {x}",
     },
 }
+
+
+# --- session log: links that did not finish or failed go to webd.log on exit ---
+
+LOG = ROOT / "webd.log"
+SESSAO = {"fila": [], "erros": []}
+_TRAVA_LOG = threading.Lock()
+
+
+def marcar(url, estado, erro=""):
+    """estado: fila (queued), ok, erro (failed) or tirar (canceled on purpose)."""
+    with _TRAVA_LOG:
+        if estado == "fila":
+            SESSAO["fila"].append(url)
+            return
+        if url in SESSAO["fila"]:
+            SESSAO["fila"].remove(url)
+        SESSAO["erros"] = [e for e in SESSAO["erros"] if e[0] != url]
+        if estado == "erro":
+            SESSAO["erros"].append((url, erro or t("falhou")))
+
+
+def salvar_log(motivo):
+    """Append this run's unfinished and failed links to webd.log. Returns the path or None."""
+    with _TRAVA_LOG:
+        fila, erros = list(dict.fromkeys(SESSAO["fila"])), SESSAO["erros"][:]
+        SESSAO["fila"], SESSAO["erros"] = [], []
+    if not fila and not erros:
+        return None
+    linhas = [f"== {time.strftime('%Y-%m-%d %H:%M')}  ·  {motivo}"]
+    if fila:
+        linhas += [t("log_faltam")] + [f"  {u}" for u in fila]
+    if erros:
+        linhas += [t("log_erros")] + [f"  {u}  ({e})" for u, e in erros]
+    try:
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write("\n".join(linhas) + "\n\n")
+    except OSError:
+        return None
+    return LOG
+
+
+def prender_filhos():
+    """Windows: yt-dlp, ffmpeg and gallery-dl die with webd, even when the window is closed."""
+    import ctypes
+    from ctypes import wintypes as wt
+
+    class Basico(ctypes.Structure):
+        _fields_ = [("a", ctypes.c_int64), ("b", ctypes.c_int64), ("LimitFlags", wt.DWORD),
+                    ("c", ctypes.c_size_t), ("d", ctypes.c_size_t), ("e", wt.DWORD),
+                    ("f", ctypes.c_size_t), ("g", wt.DWORD), ("h", wt.DWORD)]
+
+    class Estendido(ctypes.Structure):
+        _fields_ = [("Basic", Basico), ("Io", ctypes.c_uint64 * 6), ("m", ctypes.c_size_t * 4)]
+
+    k = ctypes.windll.kernel32
+    k.CreateJobObjectW.restype = wt.HANDLE
+    k.GetCurrentProcess.restype = wt.HANDLE
+    k.SetInformationJobObject.argtypes = [wt.HANDLE, ctypes.c_int, ctypes.c_void_p, wt.DWORD]
+    k.AssignProcessToJobObject.argtypes = [wt.HANDLE, wt.HANDLE]
+    job = k.CreateJobObjectW(None, None)
+    info = Estendido()
+    info.Basic.LimitFlags = 0x2000 | 0x800  # kill on job close | breakaway ok (explorer)
+    if job and k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        k.AssignProcessToJobObject(job, k.GetCurrentProcess())
+    # the handle stays open on purpose: Windows closes it when webd ends, killing the job
+
+
+def ao_fechar_janela():
+    """Closing the console window: write the log before Windows ends the process."""
+    if WIN:
+        import ctypes
+
+        @ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)
+        def tratar(evento):
+            if evento in (2, 5, 6):  # close, logoff, shutdown
+                salvar_log(t("log_janela"))
+            return 0  # 0 = let the next handler run (Ctrl+C stays KeyboardInterrupt)
+
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(tratar, True)
+        ao_fechar_janela.ref = tratar  # keep the callback alive
+    else:
+        import signal
+
+        def hup(*_):
+            salvar_log(t("log_janela"))
+            raise SystemExit(129)
+
+        signal.signal(signal.SIGHUP, hup)
 
 
 def t(chave, **kw):
@@ -349,6 +454,19 @@ def _env():
     return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
 
 
+def _curl(url, destino=None, timeout=None):
+    """Fallback for a fresh Windows, where Python fails with CERTIFICATE_VERIFY_FAILED:
+    curl.exe uses the system TLS stack, which fetches the missing root certificate itself."""
+    if not (WIN and shutil.which("curl.exe")):
+        return None
+    cmd = ["curl.exe", "-fsSL", "-A", "Mozilla/5.0", url] + (["-o", str(destino)] if destino else [])
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
 def _baixar_arquivo(url, destino):
     tmp = destino.with_name(destino.name + ".part")
     try:
@@ -365,6 +483,11 @@ def _baixar_arquivo(url, destino):
         return True
     except Exception as e:
         tmp.unlink(missing_ok=True)
+        if "CERTIFICATE_VERIFY_FAILED" in str(e) and _curl(url, tmp) is not None:
+            tmp.replace(destino)
+            print("\r\033[K", end="")
+            return True
+        tmp.unlink(missing_ok=True)
         print(f"\r\033[K    {RD}{t('erro_rede', x=e)}{R}")
         return False
 
@@ -374,8 +497,12 @@ def _json(url):
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode("utf-8"))
-    except Exception:
-        return None
+    except Exception as e:
+        dados = _curl(url, timeout=30) if "CERTIFICATE_VERIFY_FAILED" in str(e) else None
+        try:
+            return json.loads(dados.decode("utf-8")) if dados else None
+        except ValueError:
+            return None
 
 
 def _release_gdl():
@@ -823,11 +950,19 @@ def executar(s, url, pasta, quieto=False, cb=None):
             arquivos = [str(a) for a in arquivos if a]
         if ok and s["tipo"] == "tr" and not converter_transcricoes(s["trf"], pasta, inicio):
             ok, erro = False, erro or t("sem_legenda")
-    return ok, titulo, arquivos, erro
+    return ok, titulo, arquivos, explicar(erro)
+
+
+def explicar(erro):
+    """Swap yt-dlp's long sign-in error for what to do about it."""
+    if erro and ("confirm you" in erro or "--cookies" in erro):
+        return t("pede_login")
+    return erro
 
 
 def baixar_um(s, url, pasta, quieto=False):
     ok, titulo, arquivos, erro = executar(s, url, pasta, quieto)
+    marcar(url, "ok" if ok else "erro", erro)
     nome = Path(arquivos[-1]).name if arquivos else (titulo or url)
     if quieto:
         print(f"  {GR + '✓' if ok else RD + '✗'}{R} {nome if ok else url}"
@@ -847,6 +982,8 @@ def baixar(urls, s, pasta=None, jobs=1):
     if not garantir(*progs):
         return False
     Path(pasta).mkdir(parents=True, exist_ok=True)
+    for u in urls:
+        marcar(u, "fila")
     print()
     if jobs > 1 and len(urls) > 1:
         with ThreadPoolExecutor(jobs) as ex:
@@ -896,7 +1033,8 @@ def sites(filtro="", todos=False):
     print(f"\n  {DM}{t('sites_n', n=len(nomes))}{R}")
 
 
-def por_no_path():
+def por_no_path(tirar=False):
+    """Add (or with tirar, remove) this folder to the user PATH."""
     alvo = ROOT
     if not WIN:
         print(f"  {t('path_nix', x=alvo)}")
@@ -910,13 +1048,15 @@ def por_no_path():
         except FileNotFoundError:
             atual, tipo = "", winreg.REG_EXPAND_SZ
         partes = [p for p in atual.split(";") if p]
-        if str(alvo).lower() in (p.rstrip("\\").lower() for p in partes):
-            print(f"  {DM}{t('path_ja')}{R}")
+        mesmo = lambda p: p.rstrip("\\").lower() == str(alvo).lower()
+        if any(map(mesmo, partes)) != tirar:
+            print(f"  {DM}{t('path_ja' if not tirar else 'nada')}{R}")
             return
-        winreg.SetValueEx(k, "Path", 0, tipo, ";".join(partes + [str(alvo)]))
+        partes = [p for p in partes if not mesmo(p)] if tirar else partes + [str(alvo)]
+        winreg.SetValueEx(k, "Path", 0, tipo, ";".join(partes))
     # tell Explorer the environment changed so new cmd windows see it
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 5000, None)
-    print(f"  {GR}✓{R} {t('path_ok')}")
+    print(f"  {GR}✓{R} {t('path_fora' if tirar else 'path_ok')}")
 
 
 # --- screens ----------------------------------------------------------------------
@@ -1091,7 +1231,7 @@ def main(args):
     elif cmd == "sites":
         sites(" ".join(a for a in args[1:] if a != "--todos"), "--todos" in args)
     elif cmd == "path":
-        por_no_path()
+        por_no_path("--tirar" in args)
     else:
         return cli(args)
     return 0
@@ -1103,6 +1243,12 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
+    if WIN:
+        try:
+            prender_filhos()
+        except (OSError, AttributeError):
+            pass
+    ao_fechar_janela()
     try:
         sys.exit(main(sys.argv[1:]))
     except (KeyboardInterrupt, EOFError):
@@ -1113,3 +1259,7 @@ if __name__ == "__main__":
         if len(sys.argv) == 1:
             input(f"\n  {t('erro_fatal')}")
         sys.exit(1)
+    finally:
+        arq = salvar_log(t("log_fechou"))
+        if arq:
+            print(f"  {DM}{t('log_salvo', x=arq)}{R}")

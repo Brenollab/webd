@@ -12,8 +12,10 @@ import webd  # noqa: E402
 
 VID = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # 19 s, "Me at the zoo"
 GAL = "https://commons.wikimedia.org/wiki/File:Example.jpg"
+GRANDE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"  # 4k mkv takes a while: room to cancel
 webd.CFG.update(pasta=sys.argv[1], lingua="pt", historico=[])
 webd.salvar_config = lambda: None  # never touch the real config.json
+webd.LOG = Path(sys.argv[1]) / "webd.log"
 fase = lambda f: lambda a: a.fase == f
 PASSOS = [  # (wait until, keys, frame name to save after the keys)
     (fase("input"), [], "1-inicio"),
@@ -40,7 +42,11 @@ PASSOS = [  # (wait until, keys, frame name to save after the keys)
     (fase("erro"), ["\x1b"], None),
     (fase("input"), ["\x10"], "10-pasta"),
     (fase("pasta"), ["\x1b", "\x0c"], "11-english"),
-    (fase("input"), ["\x03"], None),
+    (fase("input"), ["\x0c"] + list(GRANDE + " 4k mkv\r"), None),
+    (fase("baixando"), ["\x1b"], "12-esc-cancelou"),  # esc: on purpose, not logged
+    (fase("input"), ["\x1b"] + list(GRANDE + " 4k mkv\r"), None),
+    (fase("baixando"), [], None),
+    (lambda a: a.prog.get("dados"), ["\x03"], None),  # quit mid-download: goes to webd.log
 ]
 app, quadros, inicio = None, {}, time.time()
 _init = tela.App.__init__
@@ -84,4 +90,9 @@ print("===== arquivos:", arqs)
 assert any(a.endswith(".ogg") for a in arqs) and any(a.endswith(".wma") for a in arqs), arqs
 assert not any(a.endswith(".part") for a in arqs)
 assert list(Path(sys.argv[1]).rglob("*.jpg")), "galeria não baixou"
+log = webd.salvar_log("teste")
+texto = log.read_text(encoding="utf-8")
+print("===== webd.log\n" + texto)
+assert texto.count(GRANDE) == 1 and "não terminaram" in texto and "deram erro" in texto, texto
+assert "example.com/nada" in texto  # the link that failed earlier
 print("ok")
