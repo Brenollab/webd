@@ -36,7 +36,7 @@ instalar nada: ele mesmo baixa as ferramentas de que precisa.
 Precisa de **Python 3.8+**. Só isso.
 
 ```bash
-python "V13 PRO/downloader.py"
+python "1.13/downloader.py"
 ```
 
 Na primeira vez, aperte **`[i]`** e depois **`[4]`**. Ele baixa sozinho o
@@ -159,12 +159,12 @@ Na lista do `[w]`, os sites de conteúdo adulto ficam fora da lista normal, numa
 ## Estrutura
 
 ```
-V13 PRO/
+1.13/
   downloader.py  o programa
   NOTAS.md       como o código funciona por dentro
   bin/           ferramentas baixadas (fora do repositório)
 
-V1-12/           versões anteriores, para histórico
+1.1-1.12/        versões anteriores, para histórico
 outros/          colinha de comandos yt-dlp e requisitos
 ```
 
