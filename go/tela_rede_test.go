@@ -80,7 +80,7 @@ func TestTelaReal(t *testing.T) {
 		{fase("ajustes"), []string{"down", "down", "right"}, "10b-ajustes-mkv"}, // default video → mkv
 		{fase("ajustes"), []string{"left", "up", "up", "\r"}, "10c-pasta"},
 		{fase("pasta"), []string{"\x1b"}, ""},
-		{fase("ajustes"), []string{"\x1b", "\x0c"}, "11-english"},
+		{fase("ajustes"), []string{"\x1b", "\x0c"}, "11-portugues"},
 		{fase("input"), com([]string{"\x0c"}, letras(GRANDE+" 4k mkv\r")), ""},
 		{fase("baixando"), []string{"\x1b"}, "12-esc-cancelou"}, // esc: on purpose, not logged
 		{fase("input"), com([]string{"\x1b"}, letras(GRANDE+" 4k mkv\r")), ""},
@@ -149,7 +149,7 @@ func TestTelaReal(t *testing.T) {
 	b, _ := os.ReadFile(salvarLog("teste"))
 	log := string(b)
 	t.Log(log)
-	if strings.Count(log, GRANDE) != 1 || !strings.Contains(log, "não terminaram") || !strings.Contains(log, "example.com/nada") {
+	if strings.Count(log, GRANDE) != 1 || !strings.Contains(log, TXT["en"]["log_faltam"]) || !strings.Contains(log, "example.com/nada") {
 		t.Fatal(log)
 	}
 	var salvo Config

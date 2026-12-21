@@ -118,7 +118,7 @@ func TestAjustes(t *testing.T) {
 	os.WriteFile(CONFIG, []byte(`{"partes_paralelas": "muito", "lingua": "fr", "modo_rapido": "sim",
 		"video_padrao": "xyz", "pasta": `+string(b)+`, "historico": ["https://a.com/1"]}`), 0o644)
 	carregarConfig()
-	if CFG.PartesParalelas != 4 || CFG.Lingua != "pt" || !CFG.ModoRapido || CFG.VideoPadrao != "mp4" || CFG.Pasta != pasta {
+	if CFG.PartesParalelas != 4 || CFG.Lingua != "en" || !CFG.ModoRapido || CFG.VideoPadrao != "mp4" || CFG.Pasta != pasta {
 		t.Fatal(CFG)
 	}
 	var salvo map[string]any

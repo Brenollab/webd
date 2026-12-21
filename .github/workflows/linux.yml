@@ -1,5 +1,5 @@
 # Real Linux check on every push: unit tests, then install, use and uninstall webd on a clean
-# Debian and a clean Arch, the two families instalar.sh supports.
+# Debian and a clean Arch, the two families install.sh supports.
 name: linux
 on: [push, workflow_dispatch]
 permissions:
@@ -32,8 +32,8 @@ jobs:
       - name: install from this checkout
         run: |
           touch "$HOME/.bashrc"
-          sh instalar.sh
-          grep -q "webd: ~/.local/bin" "$HOME/.bashrc"  # PATH line added once
+          sh install.sh
+          grep -q "webd: ~/.local/bin on PATH" "$HOME/.bashrc"  # PATH line added once
       - name: use it from a fresh shell
         run: |
           export PATH="$HOME/.local/bin:$PATH"
@@ -49,12 +49,12 @@ jobs:
           ! grep -lsx -e yt-dlp -e ffmpeg -e gallery-dl /proc/[0-9]*/comm  # nothing left running
       - name: uninstall leaves nothing behind
         run: |
-          cp "$HOME/Downloads/webd/instalar.sh" /tmp/instalar.sh
-          sh "$HOME/Downloads/webd/instalar.sh" --remover
+          cp "$HOME/Downloads/webd/install.sh" /tmp/install.sh
+          sh "$HOME/Downloads/webd/install.sh" --uninstall
           test ! -e "$HOME/Downloads/webd" && test ! -e "$HOME/.local/bin/webd"
-          ! grep -s "webd: ~/.local/bin" "$HOME/.bashrc" "$HOME/.zshrc"
+          ! grep -s "webd: ~/.local/bin on PATH" "$HOME/.bashrc" "$HOME/.zshrc"
           test -n "$(find /tmp/dl -name '*.mp3')"  # what was downloaded stays
           # a folder that only happens to be called webd is never deleted
           mkdir -p "$HOME/Downloads/webd" && echo meu > "$HOME/Downloads/webd/meu.txt"
-          ! sh /tmp/instalar.sh --remover
+          ! sh /tmp/install.sh --uninstall
           test -f "$HOME/Downloads/webd/meu.txt"

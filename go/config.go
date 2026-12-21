@@ -44,16 +44,16 @@ type Config struct {
 
 func padrao() Config {
 	casa, _ := os.UserHomeDir()
-	return Config{Pasta: pastaDownloads(casa), Lingua: "pt", VideoPadrao: "mp4",
+	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
 		GuardarHistorico: true}
 }
 
-var CFG = Config{Lingua: "pt"} // filled by carregarConfig()
+var CFG = Config{Lingua: "en"} // filled by carregarConfig()
 
 // valid choices for the settings that are not free text or on/off
 var OPCOES = map[string][]any{
-	"lingua":            {"pt", "en"},
+	"lingua":            {"en", "pt"},
 	"video_padrao":      paraAny(append(slices.Clone(VID_YT), VID_FF_ORDEM...)),
 	"partes_paralelas":  {1, 2, 4, 8, 16},
 	"navegador_cookies": paraAny(append([]string{""}, NAVS...)),

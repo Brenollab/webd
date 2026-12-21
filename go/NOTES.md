@@ -1,0 +1,56 @@
+# webd internals
+
+webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
+
+## Why Go
+
+- **One file, no runtime.** The installer copies an 8 MB executable and that's it. Tested on a
+  clean Windows (Windows Sandbox) and on clean Debian and Arch (GitHub Actions).
+- **Starts fast:** ~0.19 s vs ~0.6 s for the Python version (`webd --version`).
+- Download speed is the same: the work is still done by `yt-dlp`, `ffmpeg` and `gallery-dl`.
+  What got faster is everything around them (startup, drawing, keys).
+- HTTPS uses the OS certificate store, so a fresh Windows needs no extra fallback.
+
+## Security: what it can and can't touch
+
+- **Nothing keeps running.** No service, no scheduled task, no autostart. Child processes
+  (yt-dlp, ffmpeg, gallery-dl, deno) live in a Windows Job Object, or a process group on
+  Linux, and die with webd, even when the window is closed or webd crashes. Only the file
+  manager ("open folder") and the text editor ("edit settings") are left open on purpose.
+- **Verified tools.** Every tool download is checked against the SHA-256 that GitHub publishes
+  for that release file. A mismatch deletes the file and installs nothing.
+- **Where it writes:** only its own folder (`bin`, `cache`, `config.json`, `historico.json`,
+  `webd.log`) and the chosen download folder.
+- **System folders are refused** as the download folder: drive root, Windows, Program Files,
+  ProgramData, and `/`, `/etc`, `/usr` and friends on Linux. This applies in the UI, with
+  `-o`, and in a hand-edited `config.json` (which falls back to Downloads).
+- **What it deletes:** only what it created: the `.part` files of a cancelled download, the
+  original after a conversion, `.json3` captions after they become text, its temp files.
+  `webd uninstall` removes only the tools it downloaded into `bin`.
+- **Registry (Windows):** only the user's PATH variable. No admin.
+- **Uninstall** deletes the webd folder only if it contains webd itself, so an unrelated folder
+  that happens to be called `webd` is never deleted.
+- **Network:** GitHub (tools) and the sites of the links you paste. No telemetry.
+
+## How it works
+
+- `formatos.go`: format words become a `Spec` (`montar`), and the `Spec` becomes the
+  yt-dlp command line (`cmdYtdlp`).
+- `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
+  touch. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
+  key list.
+- Keys: `golang.org/x/term` puts the console in raw mode with VT input (arrows arrive as
+  `\x1b[A`, Ctrl+C as `\x03`); `separar()` turns that into keys. Bracketed paste keeps a
+  multi-link paste whole.
+- Windows: the window close arrives as SIGTERM, which leaves time to write `webd.log`.
+- `config.json` is read by reflection: a missing key or invalid value falls back to the default.
+
+## Tests
+
+- `go test .`: formats, settings, log, keys, transcripts, SHA-256 check (offline, ~1 s).
+- `go test -tags rede -run TestTelaReal -v`: the full-screen UI with scripted keys and real
+  downloads (ogg, `link wma`, gallery, cancel, error, settings, language, quit mid-download), ~30 s.
+  `WEBD_PRINTS=<dir>` also saves the styled frames used for the README screenshots.
+- `go test -tags console -run TestConsole -v` (Windows): runs the real `webd.exe` in a console,
+  types with real key events, reads the screen and closes the window mid-download, ~12 s.
+- `.github/workflows/linux.yml`: install, use and uninstall on clean Debian and Arch.

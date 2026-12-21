@@ -155,7 +155,7 @@ func TestConsole(t *testing.T) {
 		t.Fatal("AttachConsole", err)
 	}
 
-	esperarTexto(t, "Cole um link", 5*time.Second)
+	esperarTexto(t, "Paste a link", 5*time.Second)
 	teclar(t, "https://www.youtube.com/watch?v=jNQXAC9IVRw") // typed fast = a paste
 	tela := esperarTexto(t, "Me at the zoo", 30*time.Second)
 	t.Log("escolha:\n" + tela)
@@ -165,7 +165,7 @@ func TestConsole(t *testing.T) {
 	tela = esperarTexto(t, "Me at the zoo.ogg", 60*time.Second)
 	t.Log("pronto:\n" + tela)
 	teclar(t, uint16(0x1B), "\x10") // esc, ^p
-	tela = esperarTexto(t, "partes baixadas em paralelo", 3*time.Second)
+	tela = esperarTexto(t, "parallel fragments", 3*time.Second)
 	teclar(t, uint16(0x1B), "https://www.youtube.com/watch?v=dQw4w9WgXcQ 4k mkv", uint16(0x0D))
 	esperarTexto(t, "%", 60*time.Second)
 
@@ -182,7 +182,7 @@ func TestConsole(t *testing.T) {
 	time.Sleep(time.Second)
 	log, _ := os.ReadFile(filepath.Join(raiz, "webd.log"))
 	t.Log("webd.log:\n" + string(log))
-	if !strings.Contains(string(log), "dQw4w9WgXcQ") || !strings.Contains(string(log), "janela fechada") || !strings.Contains(string(log), "não terminaram") {
+	if !strings.Contains(string(log), "dQw4w9WgXcQ") || !strings.Contains(string(log), TXT["en"]["log_janela"]) || !strings.Contains(string(log), TXT["en"]["log_faltam"]) {
 		t.Fatal("log")
 	}
 	if ogg, _ := filepath.Glob(filepath.Join(saida, "*.ogg")); len(ogg) != 1 {
