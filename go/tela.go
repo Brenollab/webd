@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -324,6 +325,9 @@ type App struct {
 	t0                       time.Time
 	atrasos                  [3][]float64
 	botoes                   []area // where the clickable buttons were drawn last
+	iniOp                    int    // first option the picker shows
+	cliqueY                  int    // last click on an option, to spot a double click
+	cliqueT                  time.Time
 }
 
 // area: screen cells (1-based, inclusive) that act as a key when clicked.
@@ -875,7 +879,19 @@ func (a *App) tecla(k string) bool {
 		if k == "" {
 			return true
 		}
+		if op, ok := strings.CutPrefix(k, "op:"); ok {
+			// same screen row, not same option: the first click may scroll the list
+			if y == a.cliqueY && time.Since(a.cliqueT) < 500*time.Millisecond {
+				k = "\r"
+			} else {
+				if n, _ := strconv.Atoi(op); a.fase == "escolha" && n < len(a.opcoes()) {
+					a.sel[a.aba], a.cliqueY, a.cliqueT = n, y, time.Now()
+				}
+				return true
+			}
+		}
 	}
+	a.cliqueT = time.Time{}
 	switch f := a.fase; f {
 	case "ajustes":
 		switch k {
@@ -1250,6 +1266,9 @@ func (a *App) quadro(cols, rows int) []linha {
 	return append(linhas, atual)
 }
 
+// MARGEM starts every option row of the picker; desenhar finds the clickable rows by it.
+const MARGEM = "│  "
+
 func (a *App) painelEscolha(cols, rows int) []linha {
 	info, ops := a.info, a.opcoes()
 	if info == nil {
@@ -1311,6 +1330,7 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 	vis := max(3, min(10, rows-18))
 	sel := a.sel[a.aba]
 	ini := max(0, min(sel-vis/2, len(ops)-vis))
+	a.iniOp = ini
 	iw := pw - 6
 	for j := ini; j < min(len(ops), ini+vis); j++ {
 		o := ops[j]
@@ -1337,7 +1357,7 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		} else if j == ini+vis-1 && j < len(ops)-1 {
 			seta = "↓"
 		}
-		l := linha{{"│  ", DM}, {txt, est}}
+		l := linha{{MARGEM, DM}, {txt, est}}
 		if desc != "" {
 			l = append(l, seg{"  " + desc, DM})
 		}
@@ -1466,6 +1486,7 @@ func (a *App) desenhar() {
 		alvos = nil
 	}
 	a.botoes = a.botoes[:0]
+	op := a.iniOp
 	var sb strings.Builder
 	for r := range rows {
 		var l linha
@@ -1474,7 +1495,11 @@ func (a *App) desenhar() {
 		}
 		pad := max(0, (cols-larg(plano(l)))/2)
 		x := pad + 1
-		for _, s := range l {
+		for i, s := range l {
+			if a.fase == "escolha" && s.t == MARGEM {
+				a.botoes = append(a.botoes, area{r + 1, r + 1, x, x + larg(plano(l[i:])) - 1, fmt.Sprintf("op:%d", op)})
+				op++
+			}
 			if folga, ok := alvos[s.t]; ok { // the box around it spans the rows above and below
 				a.botoes = append(a.botoes, area{r, r + 2, x - folga, x + larg(s.t) - 1 + folga, "\r"})
 			}

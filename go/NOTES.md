@@ -44,7 +44,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - Keys: `golang.org/x/term` puts the console in raw mode with VT input (arrows arrive as
   `\x1b[A`, Ctrl+C as `\x03`); `separar()` turns that into keys. Bracketed paste keeps a
   multi-link paste whole. Mouse clicks arrive as SGR sequences (`\x1b[<0;x;yM`) and hit the
-  button areas `desenhar` records; on Windows quick edit is off while webd runs, or the console
+  areas `desenhar` records (buttons and picker rows); on Windows quick edit is off while webd runs, or the console
   keeps clicks for text selection.
 - Windows: the window close arrives as SIGTERM, which leaves time to write `webd.log`.
 - `config.json` is read by reflection: a missing key or invalid value falls back to the default.

@@ -285,6 +285,63 @@ func TestClique(t *testing.T) {
 	}
 }
 
+// one click on a format selects it, two quick clicks download it
+func TestDuploClique(t *testing.T) {
+	preparar(t)
+	novo := func() *App {
+		a := novoApp()
+		a.vagas = nil // the download waits forever: no network
+		a.fase, a.urls = "escolha", []string{"https://x.com/1"}
+		a.info = &Info{Title: "x", Formats: []formato{{Vcodec: "avc1", Height: 1080}, {Vcodec: "avc1", Height: 720}, {Vcodec: "avc1", Height: 480}}}
+		a.desenhar()
+		return a
+	}
+	clicar := func(a *App, i int) {
+		b := a.botoes[i]
+		a.tecla(fmt.Sprintf("clique:%d:%d", b.x0+5, b.y0))
+		a.desenhar()
+	}
+	a := novo()
+	if len(a.botoes) != 3 || a.botoes[1].y0 != a.botoes[0].y0+1 {
+		t.Fatal("rows", a.botoes)
+	}
+	clicar(a, 2)
+	if a.fase != "escolha" || a.sel[0] != 2 {
+		t.Fatal("one click must only select", a.fase, a.sel)
+	}
+	clicar(a, 1)
+	if a.fase != "escolha" || a.sel[0] != 1 {
+		t.Fatal("clicks on different rows are not a double click", a.fase, a.sel)
+	}
+	a.cliqueT = a.cliqueT.Add(-time.Second)
+	clicar(a, 1)
+	if a.fase != "escolha" {
+		t.Fatal("slow clicks are not a double click")
+	}
+	clicar(a, 1)
+	if a.fase != "baixando" || a.tarefas[0].spec.Altura != 720 {
+		t.Fatal("double click did not download 720p", a.fase)
+	}
+	a = novo()
+	clicar(a, 0)
+	a.tecla("down")
+	clicar(a, 0)
+	if a.fase != "escolha" {
+		t.Fatal("a key between the clicks must cancel the double click")
+	}
+	a.aba = 2 // longer than the panel: the first click scrolls it
+	a.cliqueT = time.Time{}
+	a.desenhar()
+	i := len(a.botoes) - 1
+	y := a.botoes[i].y0
+	clicar(a, i)
+	quer := a.sel[2]
+	clicar(a, slices.IndexFunc(a.botoes, func(b area) bool { return b.y0 == y }))
+	if a.fase != "baixando" || a.sel[2] != quer {
+		t.Fatal("double click after a scroll", a.fase, a.sel[2], quer)
+	}
+}
+
 // streams without a size used to show only the audio's size on every resolution
 func TestTamanhos(t *testing.T) {
 	preparar(t)
