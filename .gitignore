@@ -27,3 +27,5 @@ cache/
 python/
 # portable Go and its caches
 _tools/
+# go build keeps the old exe here while it is running
+*.exe~

@@ -59,8 +59,8 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 
 ## Use
 
-`webd` on its own opens the screen above. Click the buttons or use the keys: `^p` settings,
-`^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
+`webd` on its own opens the screen above. Almost everything works with the mouse (buttons, tabs, and the
+shortcuts at the bottom) or with the keys: `^p` settings, `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
 On the format list, a click selects and a double click downloads (you can turn that off in the
 settings). `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
@@ -95,9 +95,11 @@ suggestion (`mp33` → `mp3`). Portuguese words work too.
 |---|---|
 | ![settings](docs/ajustes.png) | ![tools](docs/ferramentas.png) |
 
-Settings (`^p`) live in a plain `config.json` you can also edit by hand. An invalid value falls
-back to the default. The last row opens the tools screen: install, update or uninstall each tool,
-or all of them at once, and keep just webd.
+Settings (`^p`) has three tabs: settings, language and tools. A double click (or Enter) changes the
+selected row. The tools tab installs, updates or uninstalls each tool, or all of them at once.
+
+Settings live in a plain `config.json` you can also edit by hand. An invalid value falls back to the
+default.
 
 ## Good to know
 

@@ -78,15 +78,16 @@ func TestTelaReal(t *testing.T) {
 		{fase("erro"), nil, "9-erro"},
 		{fase("erro"), []string{"\x1b"}, ""},
 		{fase("input"), []string{"\x10"}, "10-ajustes"},
-		{fase("ajustes"), []string{"down", "down", "right"}, "10b-ajustes-mkv"}, // default video → mkv
-		{fase("ajustes"), []string{"left", "up", "up", "\r"}, "10c-pasta"},
+		{fase("ajustes"), []string{"down", "right"}, "10b-ajustes-mkv"}, // default video → mkv
+		{fase("ajustes"), []string{"left", "up", "\r"}, "10c-pasta"},
 		{fase("pasta"), []string{"\x1b"}, ""},
-		{fase("ajustes"), []string{"up", "\r"}, ""}, // last row: the tools screen
+		{fase("ajustes"), []string{"\t"}, "10e-idioma"},
+		{fase("idioma"), []string{"\t"}, ""},
 		{func(a *App) bool {
 			return a.fase == "ferramentas" && !slices.ContainsFunc(a.ferrs, func(f ferramenta) bool { return f.est == "" })
 		}, []string{"down"}, "10d-ferramentas"},
 		{fase("ferramentas"), []string{"\x1b"}, ""},
-		{fase("ajustes"), []string{"\x1b", "\x0c"}, "11-portugues"},
+		{fase("input"), []string{"\x0c"}, "11-portugues"},
 		{fase("input"), com([]string{"\x0c"}, letras(GRANDE+" 4k mkv\r")), ""},
 		{fase("baixando"), []string{"\x1b"}, "12-esc-cancelou"}, // esc: on purpose, not logged
 		{fase("input"), com([]string{"\x1b"}, letras(GRANDE+" 4k mkv\r")), ""},
@@ -268,10 +269,11 @@ func TestFerramentasReal(t *testing.T) {
 	a := novoApp()
 	i := slices.Index(PROGS, "gallery-dl")
 	passos := []passo{
-		{func(a *App) bool { return a.fase == "input" }, []string{"\x10", "up", "\r", "down", "down"}, ""},
+		{func(a *App) bool { return a.fase == "input" }, []string{"\x10", "\t", "\t", "down", "down"}, ""},
 		{func(a *App) bool { return a.ferrs[i].est == "ausente" }, []string{"\r"}, ""},
 		{func(a *App) bool { return strings.HasSuffix(a.passo, "%") }, []string{"x"}, ""}, // refused while installing
-		{func(a *App) bool { return a.instalando == "" && a.ferrs[i].est == "em_dia" }, []string{"x", "x"}, ""},
+		{func(a *App) bool { return a.instalando == "" && a.ferrs[i].est == "em_dia" }, []string{"x"}, ""},
+		{func(a *App) bool { return a.confirma == "x" && time.Since(a.confirmaT) > time.Second }, []string{"x"}, ""},
 		{func(a *App) bool { return a.ferrs[i].est == "ausente" }, []string{"\x03"}, ""},
 	}
 	inicio := time.Now()

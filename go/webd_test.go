@@ -266,12 +266,12 @@ func TestClique(t *testing.T) {
 	preparar(t)
 	a := novoApp()
 	a.desenhar()
-	if len(a.botoes) != 1 {
+	if a.botoes[0].k != "\r" || a.botoes[0].y1 != a.botoes[0].y0+2 {
 		t.Fatal("input: download button not found", a.botoes)
 	}
 	a.fase, a.res = "pronto", resTela{ok: 1, n: 1, arq: "x.mp3"}
 	a.desenhar()
-	if len(a.botoes) != 1 {
+	if a.botoes[0].k != "\r" || a.botoes[0].y1 != a.botoes[0].y0+2 {
 		t.Fatal("pronto: button not found", a.botoes)
 	}
 	b := a.botoes[0]
@@ -282,6 +282,83 @@ func TestClique(t *testing.T) {
 	a.tecla(fmt.Sprintf("clique:%d:%d", b.x0, b.y1))
 	if a.fase != "input" {
 		t.Fatal("click on the button did nothing", a.fase)
+	}
+}
+
+// settings, tabs, language, tools and quitting, with the mouse only
+func TestMouse(t *testing.T) {
+	preparar(t)
+	t.Setenv("PATH", "")
+	os.MkdirAll(BIN, 0o755)
+	deno := filepath.Join(BIN, exeDe("deno"))
+	os.WriteFile(deno, []byte("x"), 0o644)
+	a := novoApp()
+	vivo := true
+	clicar := func(k string, n int) {
+		t.Helper()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.desenhar()
+		i := slices.IndexFunc(a.botoes, func(b area) bool { return b.k == k })
+		if i < 0 {
+			t.Fatalf("%q not clickable in %s: %+v", k, a.fase, a.botoes)
+		}
+		b := a.botoes[i]
+		for range n {
+			vivo = a.tecla(fmt.Sprintf("clique:%d:%d", b.x1, b.y1)) && vivo
+			a.desenhar()
+		}
+		a.trocaT = time.Time{} // as if some time went by
+	}
+	row := func(chave string) string {
+		return fmt.Sprintf("op:%d", slices.IndexFunc(AJUSTES, func(j ajuste) bool { return j.chave == chave }))
+	}
+	clicar("\x10", 1) // ^p settings
+	clicar(row("tirar_patrocinio"), 1)
+	if a.fase != "ajustes" || CFG.TirarPatrocinio || AJUSTES[a.selAj].chave != "tirar_patrocinio" {
+		t.Fatal("one click must only select", a.fase, a.selAj)
+	}
+	a.cliqueT = time.Time{}
+	clicar(row("tirar_patrocinio"), 2)
+	clicar(row("duplo_clique"), 2)
+	if !CFG.TirarPatrocinio || CFG.DuploClique {
+		t.Fatal("double click must change the setting")
+	}
+	clicar(row("duplo_clique"), 2) // turned off, it still works in the settings
+	if !CFG.DuploClique {
+		t.Fatal("couldn't turn the double click back on")
+	}
+	clicar("aba:1", 1)
+	clicar("op:1", 2)
+	if a.fase != "idioma" || CFG.Lingua != "pt" {
+		t.Fatal("language", a.fase, CFG.Lingua)
+	}
+	clicar("op:0", 2)
+	clicar("aba:2", 1)
+	clicar("op:3", 1) // deno
+	clicar("x", 3)    // an impatient click is not a yes
+	if !existe(deno) || a.confirma != "x" {
+		t.Fatal("deleted without time to read the question")
+	}
+	a.confirmaT = time.Time{}
+	clicar("op:1", 1) // another tool: the question is gone
+	clicar("op:3", 1)
+	clicar("x", 1)
+	if !existe(deno) {
+		t.Fatal("deleted after picking another tool")
+	}
+	a.confirmaT = time.Time{}
+	clicar("x", 1)
+	if existe(deno) {
+		t.Fatal("confirmed and not deleted")
+	}
+	clicar("\x1b", 2) // the second click lands on the start screen: ignored
+	if a.fase != "input" || CFG.Lingua != "en" || !vivo {
+		t.Fatal("esc", a.fase, CFG.Lingua, vivo)
+	}
+	clicar("\x03", 1)
+	if vivo {
+		t.Fatal("^c quit did nothing")
 	}
 }
 
@@ -296,13 +373,16 @@ func TestDuploClique(t *testing.T) {
 		a.desenhar()
 		return a
 	}
+	linhas := func(a *App) []area {
+		return slices.DeleteFunc(slices.Clone(a.botoes), func(b area) bool { return !strings.HasPrefix(b.k, "op:") })
+	}
 	clicar := func(a *App, i int) {
-		b := a.botoes[i]
+		b := linhas(a)[i]
 		a.tecla(fmt.Sprintf("clique:%d:%d", b.x0+5, b.y0))
 		a.desenhar()
 	}
 	a := novo()
-	if len(a.botoes) != 3 || a.botoes[1].y0 != a.botoes[0].y0+1 {
+	if ls := linhas(a); len(ls) != 3 || ls[1].y0 != ls[0].y0+1 {
 		t.Fatal("rows", a.botoes)
 	}
 	clicar(a, 2)
@@ -340,11 +420,11 @@ func TestDuploClique(t *testing.T) {
 	a.aba = 2 // longer than the panel: the first click scrolls it
 	a.cliqueT = time.Time{}
 	a.desenhar()
-	i := len(a.botoes) - 1
-	y := a.botoes[i].y0
+	i := len(linhas(a)) - 1
+	y := linhas(a)[i].y0
 	clicar(a, i)
 	quer := a.sel[2]
-	clicar(a, slices.IndexFunc(a.botoes, func(b area) bool { return b.y0 == y }))
+	clicar(a, slices.IndexFunc(linhas(a), func(b area) bool { return b.y0 == y }))
 	if a.fase != "baixando" || a.sel[2] != quer {
 		t.Fatal("double click after a scroll", a.fase, a.sel[2], quer)
 	}
@@ -371,7 +451,8 @@ func TestFerramentas(t *testing.T) {
 			a.mu.Unlock()
 		}
 	}
-	teclar("\x10", "up", "\r") // ^p, last row
+	espera := func() { a.confirmaT = time.Time{} } // as if the question had been read
+	teclar("\x10", "\t", "\t") // ^p, last tab
 	if a.fase != "ferramentas" {
 		t.Fatal("did not open", a.fase)
 	}
@@ -383,26 +464,31 @@ func TestFerramentas(t *testing.T) {
 	if !tem(exeDe("ffmpeg")) {
 		t.Fatal("deleted without confirming")
 	}
+	espera()
 	teclar("x")
 	if tem(exeDe("ffmpeg")) || tem(exeDe("ffprobe")) || !tem(exeDe("deno")) {
 		t.Fatal("must delete ffmpeg and nothing else")
 	}
 	criar()
-	teclar("\x1b", "\r", "r")
+	a.ferrT = time.Time{}
+	teclar("\t", "\t", "\t", "r")
 	if !tem(exeDe("deno")) {
 		t.Fatal("deleted all without confirming")
 	}
+	espera()
 	teclar("r")
 	if tem(exeDe("deno")) || tem(exeDe("ffmpeg")) || !tem("mine.txt") {
 		t.Fatal("must delete every tool and keep other files")
 	}
-	teclar("\x1b", "\x1b", "colar:https://x.com/1", "\r")
+	teclar("\x1b", "colar:https://x.com/1", "\r")
 	if a.fase != "input" || a.texto == "" || !strings.Contains(a.aviso, "yt-dlp") {
 		t.Fatal("a missing tool must be reported and the link kept", a.fase, a.aviso)
 	}
 	a.fase, a.instalando = "ferramentas", "deno"
 	criar()
-	teclar("r", "r")
+	teclar("r")
+	espera()
+	teclar("r")
 	if !tem(exeDe("deno")) {
 		t.Fatal("deleted during an install")
 	}

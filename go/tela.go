@@ -41,7 +41,7 @@ var TXT_TELA = map[string]map[string]string{
 		"pronto": "✓ pronto! ", "onde": "seu arquivo está em:", "prontos": "✓ {ok} de {n} prontos ",
 		"mais": "baixar mais um", "renomear": "mudar nome", "nome_tit": "Nome do arquivo", "na_fila": "na fila",
 		"este": "cancelar este", "todos": "cancelar todos", "ver": "downloads",
-		"ferramentas": "ferramentas", "instala": "instalar/atualizar", "atualiza": "atualizar todas",
+		"lingua": "idioma", "prox_aba": "próxima aba", "ferramentas": "ferramentas", "instala": "instalar/atualizar", "atualiza": "atualizar todas",
 		"tira": "desinstalar", "tira_todas": "desinstalar todas", "do_pc": "do PC",
 		"ocupado":    "espere: há download ou instalação em andamento",
 		"confirma":   "apagar {x} ({mb})? aperte {k} de novo para confirmar",
@@ -69,7 +69,7 @@ var TXT_TELA = map[string]map[string]string{
 		"pronto": "✓ done! ", "onde": "find your file in:", "prontos": "✓ {ok} of {n} done ",
 		"mais": "add another", "renomear": "rename", "nome_tit": "File name", "na_fila": "queued",
 		"este": "cancel this one", "todos": "cancel all", "ver": "downloads",
-		"ferramentas": "tools", "instala": "install/update", "atualiza": "update all",
+		"lingua": "language", "prox_aba": "next tab", "ferramentas": "tools", "instala": "install/update", "atualiza": "update all",
 		"tira": "uninstall", "tira_todas": "uninstall all", "do_pc": "from the PC",
 		"ocupado":    "wait: a download or install is running",
 		"confirma":   "delete {x} ({mb})? press {k} again to confirm",
@@ -145,7 +145,6 @@ type ajuste struct{ chave, pt, en string }
 
 var AJUSTES = []ajuste{
 	{"pasta", "pasta de download", "download folder"},
-	{"lingua", "idioma", "language"},
 	{"video_padrao", "formato de vídeo padrão", "default video format"},
 	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
 	{"video_capitulos_e_tags", "capítulos e tags no vídeo", "chapters and tags in video"},
@@ -156,8 +155,15 @@ var AJUSTES = []ajuste{
 	{"legenda_embutida", "legenda embutida no vídeo", "subtitles inside the video"},
 	{"guardar_historico", "guardar histórico de links", "keep link history"},
 	{"duplo_clique", "duplo clique baixa", "double click downloads"},
-	{"ferramentas", "ferramentas (yt-dlp, ffmpeg…)", "tools (yt-dlp, ffmpeg…)"}, // opens its own screen
 }
+
+// ABAS_AJ: the settings tabs, each one a phase of its own.
+var ABAS_AJ = []string{"ajustes", "idioma", "ferramentas"}
+
+func abasAjustes() []string { return []string{tx("ajustes"), tx("lingua"), tx("ferramentas")} }
+
+// NOME_LINGUA follows the order of OPCOES["lingua"].
+var NOME_LINGUA = []string{"English", "Português"}
 
 var PLATAFORMAS = [][2]string{{"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
 	{"x.com", "X / Twitter"}, {"twitter.com", "X / Twitter"}, {"instagram.com", "Instagram"},
@@ -353,10 +359,15 @@ type App struct {
 	iniOp                    int    // first option the picker shows
 	cliqueY                  int    // last click on an option, to spot a double click
 	cliqueT                  time.Time
+	trocaT                   time.Time // last click that changed the screen
+	hs                       []atalho  // shortcuts drawn, clickable too
+	rodape                   int       // row of quadro where they start
+	selI                     int
 	ferrs                    []ferramenta
 	selF                     int
 	instalando, passo        string // tool being installed and its latest message
 	confirma                 string // key that, pressed again, deletes
+	confirmaT, ferrT         time.Time
 }
 
 // area: screen cells (1-based, inclusive) that act as a key when clicked.
@@ -774,9 +785,6 @@ func (a *App) apagarInfo() {
 }
 
 func (a *App) valor(k string) string {
-	if k == "ferramentas" {
-		return "›"
-	}
 	v := campo(&CFG, k).Interface()
 	switch x := v.(type) {
 	case bool:
@@ -792,10 +800,6 @@ func (a *App) valor(k string) string {
 				x = "~" + x[len(casa):]
 			}
 			return cortaEsq(x, 24)
-		case k == "lingua" && x == "pt":
-			return "português"
-		case k == "lingua":
-			return "english"
 		case x == "":
 			return tx("nenhum")
 		}
@@ -805,10 +809,6 @@ func (a *App) valor(k string) string {
 }
 
 func (a *App) mudar(k string, passo int) {
-	if k == "ferramentas" {
-		a.abrirFerramentas()
-		return
-	}
 	f := campo(&CFG, k)
 	if k == "pasta" {
 		a.fase, a.texto, a.aviso = "pasta", CFG.Pasta, ""
@@ -836,7 +836,7 @@ func (a *App) painelAjustes(cols int) []linha {
 		}
 		itens = append(itens, [2]string{rot, a.valor(aj.chave)})
 	}
-	out := caixaLista(tx("ajustes"), itens, a.selAj, cols)
+	out := caixaLista(0, itens, a.selAj, cols)
 	arq := CONFIG
 	if casa, _ := os.UserHomeDir(); casa != "" && strings.HasPrefix(arq, casa) {
 		arq = "~" + arq[len(casa):]
@@ -844,11 +844,19 @@ func (a *App) painelAjustes(cols int) []linha {
 	return append(out, linha{}, linha{{cortaEsq(tx("salvo_em", "x", arq), cols-4), DM}})
 }
 
-// caixaLista: a titled box of label/value rows with one selected.
-func caixaLista(tit string, itens [][2]string, sel, cols int) []linha {
+// caixaLista: the settings box, with its tabs on the top border and label/value rows.
+func caixaLista(aba int, itens [][2]string, sel, cols int) []linha {
 	pw := max(40, min(cols-4, 62))
 	iw := pw - 6
-	out := []linha{{{"╭─ ", DM}, {tit, BD}, {" " + strings.Repeat("─", pw-5-larg(tit)) + "╮", DM}}}
+	topo := linha{{"╭─ ", DM}}
+	for i, nome := range abasAjustes() {
+		est := DM
+		if i == aba {
+			est = BD
+		}
+		topo = append(topo, seg{nome, est}, seg{"  ", ""})
+	}
+	out := []linha{append(topo, seg{strings.Repeat("─", max(0, pw-1-larg(plano(topo)))) + "╮", DM})}
 	for j, it := range itens {
 		rot, val := it[0], it[1]
 		marca, estilo, estiloV := "  ", "", DM
@@ -856,10 +864,32 @@ func caixaLista(tit string, itens [][2]string, sel, cols int) []linha {
 			marca, estilo, estiloV = "❯ ", BD, ""
 		}
 		esq := corta(marca+rot, iw-larg(val)-2)
-		out = append(out, linha{{"│  ", DM}, {esq, estilo}, {strings.Repeat(" ", max(0, iw-larg(esq)-larg(val))), ""},
+		out = append(out, linha{{MARGEM, DM}, {esq, estilo}, {strings.Repeat(" ", max(0, iw-larg(esq)-larg(val))), ""},
 			{val, estiloV}, {"  │", DM}})
 	}
 	return append(out, linha{{"╰" + strings.Repeat("─", pw-2) + "╯", DM}})
+}
+
+func (a *App) painelIdioma(cols int) []linha {
+	var itens [][2]string
+	for i, l := range OPCOES["lingua"] {
+		usa := ""
+		if l == CFG.Lingua {
+			usa = simplificar("✓")
+		}
+		itens = append(itens, [2]string{NOME_LINGUA[i], usa})
+	}
+	return caixaLista(1, itens, a.selI, cols)
+}
+
+func (a *App) abrirAjustes(aba int) {
+	a.fase, a.aviso, a.confirma = ABAS_AJ[aba], "", ""
+	switch a.fase {
+	case "idioma":
+		a.selI = slices.Index(OPCOES["lingua"], any(CFG.Lingua))
+	case "ferramentas":
+		a.abrirFerramentas()
+	}
 }
 
 func (a *App) voltar(manter bool) {
@@ -917,6 +947,59 @@ func (a *App) enviar() {
 	}
 }
 
+// clique handles a click on what desenhar recorded: one selects a row, two quick ones act on it.
+func (a *App) clique(x, y int) bool {
+	k := ""
+	for _, b := range a.botoes {
+		if y >= b.y0 && y <= b.y1 && x >= b.x0 && x <= b.x1 {
+			k = b.k
+		}
+	}
+	// the second half of a double click must not hit the screen the first one opened
+	if k == "" || time.Since(a.trocaT) < 400*time.Millisecond {
+		return true
+	}
+	if op, ok := strings.CutPrefix(k, "op:"); ok {
+		// same screen row, not same option: the first click may scroll the list
+		if y != a.cliqueY || time.Since(a.cliqueT) > 500*time.Millisecond || (a.fase == "escolha" && !CFG.DuploClique) {
+			n, _ := strconv.Atoi(op)
+			a.selecionar(n)
+			a.cliqueY, a.cliqueT = y, time.Now()
+			return true
+		}
+		k = "\r"
+	}
+	if ab, ok := strings.CutPrefix(k, "aba:"); ok {
+		n, _ := strconv.Atoi(ab)
+		if a.fase == "escolha" {
+			a.aba = n
+		} else if slices.Contains(ABAS_AJ, a.fase) {
+			a.abrirAjustes(n)
+		}
+		return true
+	}
+	antes := a.fase
+	vivo := a.tecla(k)
+	if a.fase != antes {
+		a.trocaT = time.Now()
+	}
+	return vivo
+}
+
+// selecionar marks row n of the list on screen.
+func (a *App) selecionar(n int) {
+	switch {
+	case a.fase == "escolha" && n < len(a.opcoes()):
+		a.sel[a.aba] = n
+	case a.fase == "ajustes" && n < len(AJUSTES):
+		a.selAj = n
+	case a.fase == "idioma" && n < len(NOME_LINGUA):
+		a.selI = n
+	case a.fase == "ferramentas" && n < len(PROGS):
+		a.selF, a.confirma, a.aviso = n, "", "" // the question was about another tool
+	}
+}
+
 // tecla handles one key; false means quit.
 func (a *App) tecla(k string) bool {
 	if k == "\x03" {
@@ -925,28 +1008,20 @@ func (a *App) tecla(k string) bool {
 	if xy, ok := strings.CutPrefix(k, "clique:"); ok {
 		var x, y int
 		fmt.Sscanf(xy, "%d:%d", &x, &y)
-		k = ""
-		for _, b := range a.botoes {
-			if y >= b.y0 && y <= b.y1 && x >= b.x0 && x <= b.x1 {
-				k = b.k
-			}
-		}
-		if k == "" {
-			return true
-		}
-		if op, ok := strings.CutPrefix(k, "op:"); ok {
-			// same screen row, not same option: the first click may scroll the list
-			if CFG.DuploClique && y == a.cliqueY && time.Since(a.cliqueT) < 500*time.Millisecond {
-				k = "\r"
-			} else {
-				if n, _ := strconv.Atoi(op); a.fase == "escolha" && n < len(a.opcoes()) {
-					a.sel[a.aba], a.cliqueY, a.cliqueT = n, y, time.Now()
-				}
-				return true
-			}
-		}
+		return a.clique(x, y)
 	}
 	a.cliqueT = time.Time{}
+	if i := slices.Index(ABAS_AJ, a.fase); i >= 0 {
+		switch k {
+		case "\t":
+			a.abrirAjustes((i + 1) % len(ABAS_AJ))
+			return true
+		case "\x1b":
+			carregarConfig() // hand edits made meanwhile count too
+			a.voltar(false)
+			return true
+		}
+	}
 	switch f := a.fase; f {
 	case "ajustes":
 		switch k {
@@ -964,9 +1039,14 @@ func (a *App) tecla(k string) bool {
 			a.mudar(AJUSTES[a.selAj].chave, p)
 		case "e", "E":
 			abrirArquivo(CONFIG)
-		case "\x1b":
-			carregarConfig() // hand edits made meanwhile count too
-			a.voltar(false)
+		}
+	case "idioma":
+		switch k {
+		case "up", "down":
+			a.selI = (a.selI + 1) % len(NOME_LINGUA)
+		case "\r", " ":
+			CFG.Lingua = OPCOES["lingua"][a.selI].(string)
+			salvarConfig()
 		}
 	case "ferramentas":
 		a.teclaFerramentas(k)
@@ -1023,7 +1103,7 @@ func (a *App) tecla(k string) bool {
 			}
 		case k == "\x10" && f == "input": // ^p
 			carregarConfig()
-			a.fase, a.aviso = "ajustes", ""
+			a.abrirAjustes(0)
 		case k == "\x0c" && f == "input": // ^l
 			CFG.Lingua = map[string]string{"pt": "en", "en": "pt"}[CFG.Lingua]
 			salvarConfig()
@@ -1131,6 +1211,10 @@ func (a *App) temLista() bool {
 
 type atalho struct{ k, rot string }
 
+// TECLA: the key a click on a shortcut stands for, when it isn't the label itself.
+var TECLA = map[string]string{"↵": "\r", "esc": "\x1b", "⇥": "\t", "^p": "\x10", "^l": "\x0c", "^c": "\x03",
+	"↑": "up", "←→": "right", "↑↓": ""}
+
 func (a *App) atalhos() []atalho {
 	switch a.fase {
 	case "input":
@@ -1143,10 +1227,12 @@ func (a *App) atalhos() []atalho {
 		}
 		return append(h, atalho{"^p", tx("ajustes")}, atalho{"^l", tx("idioma")}, atalho{"^c", tx("sair")})
 	case "ajustes":
-		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
+		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"⇥", tx("prox_aba")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
+	case "idioma":
+		return []atalho{{"↑↓", tx("escolher")}, {"↵", tx("mudar")}, {"⇥", tx("prox_aba")}, {"esc", tx("voltar")}}
 	case "ferramentas":
 		return []atalho{{"↑↓", tx("escolher")}, {"↵", tx("instala")}, {"a", tx("atualiza")}, {"x", tx("tira")},
-			{"r", tx("tira_todas")}, {"esc", tx("voltar")}}
+			{"r", tx("tira_todas")}, {"⇥", tx("prox_aba")}, {"esc", tx("voltar")}}
 	case "pasta", "nome":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
 	case "probe":
@@ -1281,6 +1367,8 @@ func (a *App) quadro(cols, rows int) []linha {
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
 	case "ajustes":
 		linhas = append(linhas, a.painelAjustes(cols)...)
+	case "idioma":
+		linhas = append(linhas, a.painelIdioma(cols)...)
 	case "ferramentas":
 		linhas = append(linhas, a.painelFerramentas(cols, gira)...)
 	case "escolha":
@@ -1322,7 +1410,8 @@ func (a *App) quadro(cols, rows int) []linha {
 	if a.fase == "probe" {
 		atual = linha{{gira + " ", ""}, {tx("abrindo"), DM}}
 	}
-	for _, h := range a.atalhos() {
+	a.hs, a.rodape = a.atalhos(), len(linhas)
+	for _, h := range a.hs {
 		item := linha{{simplificar(h.k), ""}, {" " + h.rot, DM}}
 		if len(atual) > 0 && larg(plano(append(append(slices.Clone(atual), sep), item...))) > cols-4 {
 			linhas = append(linhas, atual)
@@ -1336,7 +1425,7 @@ func (a *App) quadro(cols, rows int) []linha {
 	return append(linhas, atual)
 }
 
-// MARGEM starts every option row of the picker; desenhar finds the clickable rows by it.
+// MARGEM starts every row of the picker and of the settings; desenhar finds the clickable rows by it.
 const MARGEM = "│  "
 
 func (a *App) painelEscolha(cols, rows int) []linha {
@@ -1549,14 +1638,29 @@ func (a *App) desenhar() {
 	tl := tamanhoTela()
 	cols, rows := tl.cols, tl.rows
 	linhas := a.quadro(cols, rows)
-	topo := max(0, (rows-len(linhas))/2)
-	// button label -> extra columns around it that also count (the frame of "download another")
-	alvos := map[string]int{"  " + tx("botao") + "  ": 0, tx("outro"): 4}
-	if a.fase != "input" && a.fase != "pronto" {
-		alvos = nil
+	topo := (rows - len(linhas)) / 2
+	if topo < 0 { // too short a window: lose the logo, not the shortcuts
+		topo = rows - len(linhas)
+	}
+	// clickable text -> its key and the cells around it that also count (the frame of a button)
+	type alvo struct {
+		k        string
+		alt, lar int
+	}
+	alvos := map[string]alvo{}
+	if a.fase == "input" || a.fase == "pronto" {
+		alvos = map[string]alvo{"  " + tx("botao") + "  ": {"\r", 1, 0}, tx("outro"): {"\r", 1, 4},
+			tx("clip"): {"\t", 0, 0}, tx("clip_ok"): {"\r", 0, 0}}
+	}
+	ajustes := slices.Contains(ABAS_AJ, a.fase)
+	abas, op := []string(nil), 0
+	if a.fase == "escolha" {
+		abas, op = ABAS[CFG.Lingua], a.iniOp
+	} else if ajustes {
+		abas = abasAjustes()
 	}
 	a.botoes = a.botoes[:0]
-	op := a.iniOp
+	h := 0                                          // next shortcut to find
 	if len(a.ultimo) != rows || a.ultCols != cols { // resized: the terminal moved things around
 		a.ultimo, a.ultCols = make([]string, rows), cols
 	}
@@ -1569,12 +1673,26 @@ func (a *App) desenhar() {
 		pad := max(0, (cols-larg(plano(l)))/2)
 		x := pad + 1
 		for i, s := range l {
-			if a.fase == "escolha" && s.t == MARGEM {
+			fim := x + larg(s.t) - 1
+			if (a.fase == "escolha" || ajustes) && s.t == MARGEM {
 				a.botoes = append(a.botoes, area{r + 1, r + 1, x, x + larg(plano(l[i:])) - 1, fmt.Sprintf("op:%d", op)})
 				op++
 			}
-			if folga, ok := alvos[s.t]; ok { // the box around it spans the rows above and below
-				a.botoes = append(a.botoes, area{r, r + 2, x - folga, x + larg(s.t) - 1 + folga, "\r"})
+			if n := slices.Index(abas, s.t); n >= 0 && i > 0 { // i 0 is the video title
+				a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim, fmt.Sprintf("aba:%d", n)})
+			}
+			if b, ok := alvos[s.t]; ok {
+				a.botoes = append(a.botoes, area{r + 1 - b.alt, r + 1 + b.alt, x - b.lar, fim + b.lar, b.k})
+			}
+			if r-topo >= a.rodape && h < len(a.hs) && s.t == simplificar(a.hs[h].k) {
+				k, ok := TECLA[a.hs[h].k]
+				if !ok {
+					k = a.hs[h].k
+				}
+				if k != "" {
+					a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim + larg(l[i+1].t), k})
+				}
+				h++
 			}
 			x += larg(s.t)
 		}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // ferramenta is one row of the tools screen; est is "" while its version is being checked.
@@ -29,10 +30,12 @@ func (f passoInst) Write(b []byte) (int, error) {
 // All of these are called with a.mu held; their goroutines lock it themselves.
 
 func (a *App) abrirFerramentas() {
-	a.fase, a.aviso, a.confirma = "ferramentas", "", ""
 	if a.ferrs == nil {
 		a.ferrs = make([]ferramenta, len(PROGS))
+	} else if time.Since(a.ferrT) < 5*time.Minute { // GitHub allows 60 version checks an hour
+		return
 	}
+	a.ferrT = time.Now()
 	for i := range PROGS {
 		a.checar(i)
 	}
@@ -81,7 +84,8 @@ func (a *App) instalarFerramentas(quais []int) {
 	}()
 }
 
-// tirarFerramentas asks for the same key twice before deleting.
+// tirarFerramentas asks for the same key twice before deleting. A double click, or a key held
+// down, is not an answer: nobody read the question yet.
 func (a *App) tirarFerramentas(tecla, nome string, quais []int) {
 	var total int64
 	for _, i := range quais {
@@ -90,7 +94,8 @@ func (a *App) tirarFerramentas(tecla, nome string, quais []int) {
 	switch {
 	case total == 0:
 		a.aviso = tx("nao_e_dele", "x", nome)
-	case a.confirma != tecla:
+	case a.confirma != tecla || time.Since(a.confirmaT) < 500*time.Millisecond:
+		a.confirmaT = time.Now()
 		a.confirma, a.aviso = tecla, tx("confirma", "x", nome, "mb", tam(float64(total)), "k", tecla)
 	default:
 		a.confirma, a.aviso = "", tx("tirou", "x", nome)
@@ -149,8 +154,6 @@ func (a *App) teclaFerramentas(k string) {
 		a.tirarFerramentas("x", PROGS[a.selF], []int{a.selF})
 	case "r":
 		a.tirarFerramentas("r", tx("todas"), []int{0, 1, 2, 3})
-	case "\x1b":
-		a.fase = "ajustes"
 	}
 }
 
@@ -177,7 +180,7 @@ func (a *App) painelFerramentas(cols int, gira string) []linha {
 		}
 		itens = append(itens, [2]string{padDir(PROGS[i], 11) + padDir(corta(ou(f.local, "—"), 11), 12) + size, est})
 	}
-	out := caixaLista(tx("ferramentas"), itens, a.selF, cols)
+	out := caixaLista(2, itens, a.selF, cols)
 	if a.aviso != "" {
 		out = append(out, linha{})
 		for _, l := range quebra(simplificar(a.aviso), max(10, min(cols-6, 62))) {
