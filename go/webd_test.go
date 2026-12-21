@@ -284,3 +284,52 @@ func TestClique(t *testing.T) {
 		t.Fatal("click on the button did nothing", a.fase)
 	}
 }
+
+// streams without a size used to show only the audio's size on every resolution
+func TestTamanhos(t *testing.T) {
+	preparar(t)
+	a := novoApp()
+	a.info = &Info{Duration: 80, Formats: []formato{
+		{Vcodec: "none", Acodec: "opus", Tbr: 128, Filesize: 1 << 20},
+		{Vcodec: "avc1", Acodec: "none", Ext: "mp4", Height: 1080, Tbr: 9000},
+		{Vcodec: "avc1", Acodec: "none", Ext: "mp4", Height: 1080, Tbr: 3000, Filesize: 79 << 20},
+		{Vcodec: "av01", Acodec: "none", Ext: "mp4", Height: 1080, Tbr: 1000, Filesize: 29 << 20},
+		{Vcodec: "avc1", Acodec: "none", Ext: "mp4", Height: 720, Tbr: 1048.576},
+	}}
+	for ext, quer := range map[string]string{"mp4": "80.0 MB", "mkv": "30.0 MB"} {
+		a.extV = slices.Index(VIDEOS, ext)
+		ops := a.opcoes()
+		if !strings.Contains(ops[0].rot, quer) || !strings.Contains(ops[1].rot, "11.0 MB") {
+			t.Fatal(ext, ops)
+		}
+	}
+	a.extV = slices.Index(VIDEOS, "wmv")
+	if strings.Contains(a.opcoes()[0].rot, "MB") {
+		t.Fatal("size shown for a re-encoded format")
+	}
+}
+
+// n renames before downloading; esc keeps the old name
+func TestNome(t *testing.T) {
+	dir := preparar(t)
+	a := novoApp()
+	a.fase, a.urls, a.info = "escolha", []string{"https://x.com/1"}, &Info{Title: "old"}
+	for _, k := range []string{"n", "\x15", "a", "b", "\r"} {
+		a.tecla(k)
+	}
+	if a.fase != "escolha" || a.nome != "ab" {
+		t.Fatal(a.fase, a.nome)
+	}
+	for _, k := range []string{"n", "c", "\x1b"} {
+		a.tecla(k)
+	}
+	if a.fase != "escolha" || a.nome != "ab" {
+		t.Fatal(a.fase, a.nome)
+	}
+	s := spec(t, "mp4")
+	s.Nome, s.Temp = `a\1`, filepath.Join(dir, "tmp")
+	c, _ := cmdYtdlp(s, "https://x", dir, "", true)
+	if o := depois(c, "-o"); filepath.IsAbs(o) || !strings.HasPrefix(o, ".") || depois(c, "title") != `(?s)\A.*\Z` || !slices.Contains(c, `a\\1`) {
+		t.Fatal(c)
+	}
+}

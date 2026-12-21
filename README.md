@@ -51,6 +51,9 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 `webd` on its own opens the screen above. Click the buttons or use the keys: `^p` settings,
 `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
+On the format list, `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
+While something downloads, press Enter to add another link: up to three run at once.
+
 ```
 webd LINK                     best video (mp4)
 webd LINK mp3 320k            format by words

@@ -98,6 +98,7 @@ var SUB_FLAGS = []string{"--write-subs", "--write-auto-subs", "--sub-langs", "pt
 // Spec is what the format words ask for.
 type Spec struct {
 	Tipo, Ext, Codec, FPS, Abr, Nav, Fmt, Palavras, Trf string
+	Nome, Temp                                          string // chosen title; folder for half-written files
 	Altura, N                                           int
 	Mods                                                map[string]bool
 	ComVideo                                            bool
@@ -326,6 +327,14 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	default:
 		saida = filepath.Join(pasta, "%(title)s.%(ext)s")
 	}
+	var extra []string
+	if s.Temp != "" { // yt-dlp ignores -P when -o is absolute
+		saida = "." + strings.TrimPrefix(saida, filepath.Clean(pasta))
+		extra = append(extra, "-P", "home:"+pasta, "-P", "temp:"+s.Temp)
+	}
+	if s.Nome != "" { // changes the title itself, so the file name and the tags follow
+		extra = append(extra, "--replace-in-metadata", "title", `(?s)\A.*\Z`, strings.ReplaceAll(s.Nome, `\`, `\\`))
+	}
 	yt := ou(achar("yt-dlp"), "yt-dlp")
 	pl := "--no-playlist"
 	if plist {
@@ -336,6 +345,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		"--print", "video:@T%(title)s", "--print", "after_move:@F%(filepath)s",
 		"--no-simulate", "--concurrent-fragments", strconv.Itoa(CFG.PartesParalelas),
 		"--cache-dir", filepath.Join(CACHE, "yt-dlp")}
+	c = append(c, extra...)
 	if rapido {
 		c = append(c, "--no-js-runtimes")
 	} else if d := achar("deno"); d != "" {

@@ -85,7 +85,13 @@ func TestTelaReal(t *testing.T) {
 		{fase("baixando"), []string{"\x1b"}, "12-esc-cancelou"}, // esc: on purpose, not logged
 		{fase("input"), com([]string{"\x1b"}, letras(GRANDE+" 4k mkv\r")), ""},
 		{fase("baixando"), nil, ""},
-		{func(a *App) bool { d := a.prog.dados; return d != nil && d.total > 0 && d.feito > d.total/5 }, nil, "13-baixando"},
+		{func(a *App) bool {
+			if len(a.tarefas) == 0 {
+				return false
+			}
+			d := a.tarefas[0].prog.dados
+			return d != nil && d.total > 0 && d.feito > d.total/5
+		}, nil, "13-baixando"},
 		{fase("baixando"), []string{"\x03"}, ""}, // quit mid-download: logged
 	}
 
@@ -162,5 +168,88 @@ func TestTelaReal(t *testing.T) {
 	}
 	if m, _ := filepath.Glob(filepath.Join(CACHE, "webd-*.json")); len(m) != 0 {
 		t.Fatal("probe json left behind", m)
+	}
+}
+
+// Several downloads at once, one renamed, one canceled while the others go on.
+func TestVarios(t *testing.T) {
+	dir := t.TempDir()
+	bin, _ := filepath.Abs("bin")
+	definirRaiz(dir)
+	BIN = bin
+	CFG = padrao()
+	CFG.Pasta = filepath.Join(dir, "saida")
+	a := novoApp()
+	ate := func(o string, ok func() bool) {
+		t.Helper()
+		for fim := time.Now().Add(90 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			a.mu.Lock()
+			feito := ok()
+			fase, erro := a.fase, a.erro
+			a.mu.Unlock()
+			if feito {
+				return
+			}
+			if time.Now().After(fim) {
+				t.Fatal("stuck waiting for", o, fase, erro)
+			}
+		}
+	}
+	teclas := func(ks ...string) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, k := range ks {
+			a.tecla(k)
+		}
+	}
+	foto := func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		for _, l := range a.quadro(100, 40) {
+			t.Log(plano(l))
+		}
+	}
+	teclas(append(letras(GRANDE+" 4k mkv"), "\r")...) // slow one, canceled below
+	teclas("\r")                                      // add another while it runs
+	teclas(append(letras(VID), "\r")...)
+	ate("picker", func() bool { return a.fase == "escolha" })
+	teclas("n", "\x15")
+	teclas(letras(`Meu: vídeo / 100%s \1 "ok"?`)...)
+	teclas("\r", "right", "\r") // mp3
+	teclas("\r")
+	teclas(append(letras(VID+" 144 mp4"), "\r")...)
+	ate("three running", func() bool {
+		return len(a.tarefas) == 3 && a.tarefas[0].prog.dados != nil && a.tarefas[1].rodando && a.tarefas[2].rodando
+	})
+	foto()
+	teclas("\r")
+	foto()                      // the paste box with the list under it
+	teclas("\x1b", "down", "x") // wraps to the first row: cancel only the big one
+	ate("done", func() bool { return a.fase == "pronto" })
+	foto()
+	a.fimT.Wait()
+	var arqs []string
+	filepath.Walk(dir, func(p string, i os.FileInfo, _ error) error {
+		if !i.IsDir() {
+			arqs = append(arqs, p[len(dir)+1:])
+		}
+		return nil
+	})
+	t.Log(arqs)
+	ents, _ := os.ReadDir(CFG.Pasta)
+	if len(ents) != 2 || a.res.ok != 2 || a.res.n != 2 {
+		t.Fatal(ents, a.res)
+	}
+	if m, _ := filepath.Glob(filepath.Join(CACHE, "parcial", "*")); len(m) != 0 {
+		t.Fatal("half-written files left", m)
+	}
+	mp3, _ := filepath.Glob(filepath.Join(CFG.Pasta, "Meu*.mp3"))
+	if len(mp3) != 1 {
+		t.Fatal("renamed file missing", ents)
+	}
+	tag, _ := comando(filepath.Join(BIN, exeDe("ffprobe")), "-v", "error", "-show_entries", "format_tags=title", "-of", "csv=p=0", mp3[0]).Output()
+	t.Logf("tag %s", tag)
+	if !strings.Contains(string(tag), "Meu: v") {
+		t.Fatalf("title tag %q", tag)
 	}
 }

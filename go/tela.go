@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -35,6 +37,8 @@ var TXT_TELA = map[string]map[string]string{
 		"so_este": "só este", "inteira": "inteira", "comecando": "começando…",
 		"processando": "processando…", "parte": "parte {n}", "resta": "{x} restante",
 		"pronto": "✓ pronto! ", "onde": "seu arquivo está em:", "prontos": "✓ {ok} de {n} prontos ",
+		"mais": "baixar mais um", "renomear": "mudar nome", "nome_tit": "Nome do arquivo", "na_fila": "na fila",
+		"este": "cancelar este", "todos": "cancelar todos", "ver": "downloads",
 		"videos": "{n} vídeos", "original": "original (sem converter)", "melhor": "melhor",
 	},
 	"en": {
@@ -51,6 +55,8 @@ var TXT_TELA = map[string]map[string]string{
 		"so_este": "this one", "inteira": "whole", "comecando": "starting…",
 		"processando": "processing…", "parte": "part {n}", "resta": "{x} left",
 		"pronto": "✓ done! ", "onde": "find your file in:", "prontos": "✓ {ok} of {n} done ",
+		"mais": "add another", "renomear": "rename", "nome_tit": "File name", "na_fila": "queued",
+		"este": "cancel this one", "todos": "cancel all", "ver": "downloads",
 		"videos": "{n} videos", "original": "original (no conversion)", "melhor": "best",
 	},
 }
@@ -273,10 +279,23 @@ type opcao struct {
 
 type progTela struct {
 	rot, titulo, conv string
-	i, n, parte, arqs int
+	parte, arqs       int
 	ult               float64
 	dados             *progresso
 }
+
+// tarefa: one link being downloaded; several run side by side. Guarded by App.mu.
+type tarefa struct {
+	url, info         string // info: the probe's json, reused by the download
+	spec              Spec
+	prog              progTela
+	proc              *os.Process
+	rodando, terminou bool
+	cancelada         bool
+	res               resultado
+}
+
+const JUNTOS = 3 // downloads at the same time; the others wait in line
 
 type resTela struct {
 	ok, n     int
@@ -294,10 +313,15 @@ type App struct {
 	saindo, fim              bool
 	proc                     *os.Process
 	gen                      int
-	prog                     progTela
+	tarefas                  []*tarefa
+	selT                     int
+	vagas                    chan struct{}
+	fimT                     sync.WaitGroup
+	umaTr                    sync.Mutex // transcripts convert every caption file in the folder: one at a time
 	res                      resTela
 	infoArq, clip, ultimo    string
-	inicio, t0               time.Time
+	nome                     string // title typed by the user
+	t0                       time.Time
 	atrasos                  [3][]float64
 	botoes                   []area // where the clickable buttons were drawn last
 }
@@ -309,7 +333,7 @@ type area struct {
 }
 
 func novoApp() *App {
-	a := &App{fase: "input", histI: -1, t0: time.Now(), inicio: time.Now(), clip: areaTransf()}
+	a := &App{fase: "input", histI: -1, t0: time.Now(), clip: areaTransf(), vagas: make(chan struct{}, JUNTOS)}
 	for r := range LOGO {
 		for c := range []rune(LOGO[r]) {
 			a.atrasos[r] = append(a.atrasos[r], float64((r*31+c*17)*7919%450)/1000)
@@ -342,13 +366,18 @@ func (a *App) opcoes() []opcao {
 		tamA := ou2(ba.Filesize, ba.FilesizeApprox)
 		var alturas []int
 		melhorDe := map[int]formato{}
+		// same pick as the download: yt-dlp favors sized formats, then these codecs
+		codecs := []string{"avc", "vp", "av01"}
+		if ext == "mkv" || ext == "webm" {
+			codecs = map[string][]string{"mkv": {"av01", "vp", "avc"}, "webm": {"vp", "av01", "avc"}}[ext]
+		}
 		nota := func(f formato) float64 {
 			n := f.Tbr
-			if f.Ext == "mp4" {
-				n += 10000
+			if ou2(f.Filesize, f.FilesizeApprox) > 0 {
+				n += 1e7
 			}
-			if strings.HasPrefix(f.Vcodec, "avc") {
-				n += 5000
+			if i := slices.IndexFunc(codecs, func(c string) bool { return strings.HasPrefix(f.Vcodec, c) }); i >= 0 {
+				n += float64(3-i) * 1e6
 			}
 			return n
 		}
@@ -369,12 +398,13 @@ func (a *App) opcoes() []opcao {
 		var ops []opcao
 		for _, h := range alturas[:min(8, len(alturas))] {
 			b := melhorDe[h]
-			t := ou2(b.Filesize, b.FilesizeApprox)
-			if nada(b.Acodec) {
+			t := ou2(ou2(b.Filesize, b.FilesizeApprox), b.Tbr*125*a.info.Duration) // kbit/s to bytes
+			if t > 0 && nada(b.Acodec) {
 				t += tamA
 			}
 			rot := fmt.Sprintf("%dp · %s", h, ext)
-			if t > 0 && ext != "gif" {
+			// re-encoded formats: the final size is unknown until it is done
+			if t > 0 && !slices.Contains([]string{"wmv", "mpg", "ogv", "gif"}, ext) {
 				rot += " · ~" + tam(t)
 			}
 			ops = append(ops, opcao{ico: "▶", rot: rot, palavras: []string{ext}, alt: h})
@@ -480,7 +510,7 @@ func (a *App) sondar() {
 				f.Close()
 				a.infoArq = f.Name()
 			}
-			a.info, a.aba, a.sel, a.fase = &inf, 0, [3]int{}, "escolha"
+			a.info, a.aba, a.sel, a.fase, a.nome = &inf, 0, [3]int{}, "escolha", ""
 			if i := slices.Index(VIDEOS, CFG.VideoPadrao); i >= 0 {
 				a.extV = i
 			}
@@ -512,33 +542,82 @@ func (a *App) baixar(spec Spec, rotulo string) {
 	if a.playlist || (a.info != nil && a.info.Type == "playlist") {
 		spec.Mods["playlist"] = true
 	}
-	gen, pasta := a.gen, CFG.Pasta
-	a.fase, a.inicio = "baixando", time.Now()
-	titulo := a.urls[0]
-	if a.info != nil && a.info.Title != "" {
-		titulo = a.info.Title
+	// reuse the probe only where it is safe: one plain video or audio download
+	info := ""
+	if len(a.urls) == 1 && a.info != nil {
+		spec.Nome = a.nome
+		if (spec.Tipo == "video" || spec.Tipo == "audio") && !spec.Mods["playlist"] {
+			info, a.infoArq = a.infoArq, "" // the download deletes it
+		}
 	}
-	a.prog = progTela{rot: rotulo, titulo: titulo}
+	if a.ativas() == 0 {
+		a.tarefas = nil // a new batch
+	}
+	for i, u := range a.urls {
+		tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: u}}
+		if i == 0 && a.info != nil && a.info.Title != "" {
+			tf.prog.titulo = ou(spec.Nome, a.info.Title)
+		}
+		if spec.Tipo != "galeria" {
+			soma := sha256.Sum256([]byte(u + "|" + rotulo + "|" + spec.Nome))
+			tf.spec.Temp = filepath.Join(CACHE, "parcial", hex.EncodeToString(soma[:6]))
+		}
+		if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
+			return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome
+		}) {
+			continue // already downloading exactly this
+		}
+		a.tarefas = append(a.tarefas, tf)
+		marcar(u, "fila", "")
+		a.fimT.Add(1)
+		go a.rodar(tf, CFG.Pasta)
+	}
+	a.fase, a.selT = "baixando", len(a.tarefas)-1
+}
 
+func (a *App) ativas() int {
+	n := 0
+	for _, tf := range a.tarefas {
+		if !tf.terminou {
+			n++
+		}
+	}
+	return n
+}
+
+// rodar is the goroutine of one download.
+func (a *App) rodar(tf *tarefa, pasta string) {
+	defer a.fimT.Done()
+	a.vagas <- struct{}{}
+	defer func() { <-a.vagas }()
+	if tf.spec.Tipo == "tr" {
+		a.umaTr.Lock()
+		defer a.umaTr.Unlock()
+	}
+	cancelada := func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return tf.cancelada
+	}
 	cb := func(ev string, dado any) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		if gen != a.gen {
+		if tf.cancelada {
 			if p, ok := dado.(*os.Process); ok && ev == "proc" {
 				matarArvore(p) // started after the cancel: stop it too
 			}
 			return
 		}
-		pr := &a.prog
+		pr := &tf.prog
 		switch ev {
 		case "proc":
-			a.proc = dado.(*os.Process)
+			tf.proc = dado.(*os.Process)
 		case "fim":
-			if a.proc == dado.(*os.Process) {
-				a.proc = nil
+			if tf.proc == dado.(*os.Process) {
+				tf.proc = nil
 			}
 		case "titulo":
-			pr.titulo, pr.n, pr.parte, pr.ult, pr.dados, pr.conv = dado.(string), pr.n+1, 0, 0, nil, ""
+			pr.titulo, pr.parte, pr.ult, pr.dados, pr.conv = dado.(string), 0, 0, nil, ""
 		case "progresso":
 			d := dado.(progresso)
 			if d.feito < pr.ult {
@@ -551,79 +630,67 @@ func (a *App) baixar(spec Spec, rotulo string) {
 			pr.arqs = dado.(int)
 		}
 	}
-
-	urls := slices.Clone(a.urls)
-	for _, u := range urls {
-		marcar(u, "fila", "")
-	}
-	// reuse the probe only where it is safe: one plain video or audio download
-	info := ""
-	if len(urls) == 1 && (spec.Tipo == "video" || spec.Tipo == "audio") && !spec.Mods["playlist"] && a.info != nil {
-		info = a.infoArq
-	}
-
-	go func() {
-		var res []resultado
+	var r resultado
+	func() {
 		defer func() { // keep the UI alive, show what broke
 			if e := recover(); e != nil {
-				a.mu.Lock()
-				defer a.mu.Unlock()
-				marcar(urls[min(len(res), len(urls)-1)], "erro", fmt.Sprint(e))
-				if gen == a.gen {
-					a.mostrarErro(fmt.Sprint(e), false)
-				}
+				r = resultado{erro: fmt.Sprint(e)}
 			}
 		}()
-		os.MkdirAll(pasta, 0o755)
-		for i, u := range urls {
-			a.mu.Lock()
-			if gen == a.gen {
-				a.prog.i, a.prog.dados, a.prog.conv = i, nil, ""
-			}
-			a.mu.Unlock()
-			r := executar(spec, u, pasta, true, cb, info, func() bool { return a.genAtual() != gen })
-			res = append(res, r)
-			a.mu.Lock()
-			if gen != a.gen {
-				if !a.saindo { // esc: canceled on purpose, nothing to log
-					for _, x := range urls[i:] {
-						marcar(x, "tirar", "")
-					}
-				}
-				a.mu.Unlock()
-				return // quitting: the links stay queued and go to webd.log
-			}
-			a.mu.Unlock()
-			marcarFim(u, r)
-		}
 		a.mu.Lock()
-		defer a.mu.Unlock()
-		if gen != a.gen {
-			return
+		tf.rodando = !tf.cancelada
+		a.mu.Unlock()
+		if tf.rodando {
+			os.MkdirAll(pasta, 0o755)
+			r = executar(tf.spec, tf.url, pasta, true, cb, tf.info, cancelada)
 		}
-		var oks []resultado
-		erro := ""
-		for _, r := range res {
-			if r.ok {
-				oks = append(oks, r)
-			} else if erro == "" {
-				erro = r.erro
-			}
-		}
-		if len(oks) == 0 {
-			a.mostrarErro(ou(res[len(res)-1].erro, t("falhou")), false)
-			return
-		}
-		arq := pasta
-		for _, r := range oks {
-			if len(r.arquivos) > 0 {
-				arq = r.arquivos[len(r.arquivos)-1]
-			}
-		}
-		a.res = resTela{len(oks), len(res), arq, erro}
-		guardarHistorico(a.urls[0])
-		a.fase = "pronto"
 	}()
+	if tf.info != "" {
+		os.Remove(tf.info)
+	}
+	fora := cancelada()
+	if !fora {
+		marcarFim(tf.url, r)
+	}
+	if tf.spec.Temp != "" && (fora || r.ok) { // a failed one keeps its pieces, so trying again resumes
+		os.RemoveAll(tf.spec.Temp)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if tf.cancelada {
+		return
+	}
+	tf.res, tf.terminou, tf.proc = r, true, nil
+	if r.ok {
+		guardarHistorico(tf.url)
+	}
+	if a.fase == "baixando" && a.ativas() == 0 {
+		a.concluir()
+	}
+}
+
+// concluir shows how the batch ended.
+func (a *App) concluir() {
+	arq, erro, oks := CFG.Pasta, "", 0
+	for _, tf := range a.tarefas {
+		if tf.res.ok {
+			oks++
+			if n := len(tf.res.arquivos); n > 0 {
+				arq = tf.res.arquivos[n-1]
+			}
+		} else if erro == "" {
+			erro = ou(tf.res.erro, t("falhou"))
+		}
+	}
+	if oks == 0 {
+		a.urls = nil // "try again" retries what failed, not the last link typed
+		for _, tf := range a.tarefas {
+			a.urls = append(a.urls, tf.url)
+		}
+		a.mostrarErro(erro, false)
+		return
+	}
+	a.res, a.fase = resTela{oks, len(a.tarefas), arq, erro}, "pronto"
 }
 
 var reErroSite = regexp.MustCompile(`^\[[\w:]+\] [^ ]+: `)
@@ -634,21 +701,35 @@ func (a *App) mostrarErro(msg string, galeria bool) {
 	a.erro, a.erroGaleria, a.fase = msg, galeria, "erro"
 }
 
+// cancelar stops the probe, or every download when they are on screen or webd is closing.
 func (a *App) cancelar() {
 	a.gen++
 	if a.proc != nil {
 		matarArvore(a.proc)
 		a.proc = nil
 	}
-	if a.fase == "baixando" { // drop the half-written files of this run
-		raiz := CFG.Pasta // playlists and transcripts write one folder down
-		p1, _ := filepath.Glob(filepath.Join(raiz, "*.part"))
-		p2, _ := filepath.Glob(filepath.Join(raiz, "*", "*.part"))
-		for _, f := range append(p1, p2...) {
-			if st, err := os.Stat(f); err == nil && !st.ModTime().Before(a.inicio.Add(-time.Second)) {
-				os.Remove(f)
-			}
+	if a.fase == "baixando" || a.saindo {
+		for len(a.tarefas) > 0 {
+			a.cancelarUma(0)
 		}
+	}
+}
+
+// cancelarUma drops one download; its goroutine deletes the half-written files.
+func (a *App) cancelarUma(i int) {
+	tf := a.tarefas[i]
+	a.tarefas = slices.Delete(a.tarefas, i, i+1)
+	a.selT = max(0, min(a.selT, len(a.tarefas)-1))
+	if tf.terminou {
+		return
+	}
+	tf.cancelada = true
+	if tf.proc != nil {
+		matarArvore(tf.proc)
+		tf.proc = nil
+	}
+	if !a.saindo { // on purpose: nothing to log. When quitting, the link stays queued for webd.log
+		marcar(tf.url, "tirar", "")
 	}
 }
 
@@ -733,12 +814,15 @@ func (a *App) painelAjustes(cols int) []linha {
 }
 
 func (a *App) voltar(manter bool) {
+	if (a.fase == "pronto" || a.fase == "erro") && a.ativas() == 0 {
+		a.tarefas = nil // seen: don't keep listing them
+	}
 	a.fase, a.aviso, a.histI = "input", "", -1
 	a.texto = ""
 	if manter {
 		a.texto = strings.Join(a.urls, " ")
 	}
-	a.info, a.playlist = nil, false
+	a.info, a.playlist, a.nome = nil, false, ""
 	a.apagarInfo()
 	a.clip = areaTransf()
 }
@@ -813,9 +897,19 @@ func (a *App) tecla(k string) bool {
 			carregarConfig() // hand edits made meanwhile count too
 			a.voltar(false)
 		}
-	case "input", "pasta":
+	case "input", "pasta", "nome":
 		hist := lerHistorico()
 		switch {
+		case f == "nome" && (k == "\r" || k == "\x1b"):
+			if k == "\r" {
+				a.nome = strings.TrimSpace(a.texto)
+			}
+			a.fase, a.texto = "escolha", ""
+		case k == "\x1b" && f == "input" && a.texto == "" && len(a.tarefas) > 0: // back to the running downloads
+			a.fase, a.aviso = "baixando", ""
+			if a.ativas() == 0 {
+				a.concluir()
+			}
 		case k == "\r" && f == "pasta":
 			nova := expandir(a.texto)
 			if pastaProibida(nova) {
@@ -867,10 +961,32 @@ func (a *App) tecla(k string) bool {
 			a.texto += k
 			a.aviso = ""
 		}
-	case "probe", "baixando":
+	case "probe":
 		if k == "\x1b" {
 			a.cancelar()
 			a.voltar(true)
+		}
+	case "baixando":
+		n := len(a.tarefas)
+		switch k {
+		case "\r":
+			a.voltar(false)
+		case "\x1b":
+			a.cancelar()
+			a.voltar(n == 1)
+		case "up", "down":
+			d := 1
+			if k == "up" {
+				d = -1
+			}
+			a.selT = (a.selT + d + n) % n
+		case "x", "X":
+			a.cancelarUma(a.selT)
+			if len(a.tarefas) == 0 {
+				a.voltar(n == 1)
+			} else if a.ativas() == 0 {
+				a.concluir()
+			}
 		}
 	case "escolha":
 		ops := a.opcoes()
@@ -889,6 +1005,10 @@ func (a *App) tecla(k string) bool {
 		case "\t":
 			if a.aba == 0 {
 				a.extV = (a.extV + 1) % len(VIDEOS)
+			}
+		case "n", "N":
+			if a.podeNome() {
+				a.fase, a.texto, a.aviso = "nome", ou(a.nome, a.info.Title), ""
 			}
 		case "p", "P":
 			if a.temLista() {
@@ -927,6 +1047,11 @@ func (a *App) tecla(k string) bool {
 	return true
 }
 
+// podeNome: renaming makes sense for one item, not a playlist or several links.
+func (a *App) podeNome() bool {
+	return len(a.urls) == 1 && a.info != nil && a.info.Type != "playlist" && !a.playlist
+}
+
 func (a *App) temLista() bool {
 	return strings.Contains(a.urls[0], "list=") && (a.info == nil || a.info.Type != "playlist")
 }
@@ -940,13 +1065,21 @@ func (a *App) atalhos() []atalho {
 		if len(lerHistorico()) > 0 {
 			h = append(h, atalho{"↑", tx("historico")})
 		}
+		if len(a.tarefas) > 0 {
+			h = append(h, atalho{"esc", tx("ver")})
+		}
 		return append(h, atalho{"^p", tx("ajustes")}, atalho{"^l", tx("idioma")}, atalho{"^c", tx("sair")})
 	case "ajustes":
 		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
-	case "pasta":
+	case "pasta", "nome":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
-	case "probe", "baixando":
+	case "probe":
 		return []atalho{{"esc", tx("cancelar")}, {"^c", tx("sair")}}
+	case "baixando":
+		if len(a.tarefas) == 1 {
+			return []atalho{{"↵", tx("mais")}, {"esc", tx("cancelar")}, {"^c", tx("sair")}}
+		}
+		return []atalho{{"↵", tx("mais")}, {"↑↓", tx("escolher")}, {"x", tx("este")}, {"esc", tx("todos")}, {"^c", tx("sair")}}
 	case "escolha":
 		h := []atalho{{"↑↓", tx("escolher")}, {"←→", tx("aba")}}
 		if a.aba == 0 {
@@ -958,6 +1091,9 @@ func (a *App) atalhos() []atalho {
 				q = tx("inteira")
 			}
 			h = append(h, atalho{"p", tx("playlist") + ": " + q})
+		}
+		if a.podeNome() {
+			h = append(h, atalho{"n", tx("renomear")})
 		}
 		return append(h, atalho{"↵", tx("baixar")}, atalho{"esc", tx("voltar")})
 	case "pronto":
@@ -1036,10 +1172,12 @@ func (a *App) quadro(cols, rows int) []linha {
 
 	bw := max(14, min(64, cols-14))
 	switch f := a.fase; f {
-	case "input", "pasta":
+	case "input", "pasta", "nome":
 		tit, ph, botao := tx("cole"), "https://youtube.com/watch?v=…", tx("botao")
 		if f == "pasta" {
 			tit, ph, botao = tx("pasta_tit"), "", ""
+		} else if f == "nome" {
+			tit, ph, botao = tx("nome_tit"), a.info.Title, ""
 		}
 		linhas = append(linhas, caixa(tit, a.campo(bw-6, ph), bw, botao, false)...)
 		if a.aviso != "" {
@@ -1051,6 +1189,9 @@ func (a *App) quadro(cols, rows int) []linha {
 			}
 			linhas = append(linhas, linha{{m, DM}})
 		}
+		if f == "input" && len(a.tarefas) > 0 {
+			linhas = append(append(linhas, linha{}), a.painelLista(cols, 4, gira, false)...)
+		}
 	case "probe":
 		u := corta(strings.Join(a.urls, " "), bw-6)
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
@@ -1059,7 +1200,11 @@ func (a *App) quadro(cols, rows int) []linha {
 	case "escolha":
 		linhas = append(linhas, a.painelEscolha(cols, rows)...)
 	case "baixando":
-		linhas = append(linhas, a.painelBaixando(gira)...)
+		if len(a.tarefas) == 1 {
+			linhas = append(linhas, painelBaixando(a.tarefas[0], gira)...)
+		} else {
+			linhas = append(linhas, a.painelLista(cols, max(3, min(10, rows-16)), gira, true)...)
+		}
 	case "pronto":
 		r := a.res
 		topo := tx("pronto")
@@ -1117,7 +1262,7 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		lw = cw - pw - 3
 	}
 	var esq []linha
-	tl := quebra(ou(info.Title, a.urls[0]), lw)
+	tl := quebra(ou(a.nome, ou(info.Title, a.urls[0])), lw)
 	for _, l := range tl[:min(4, len(tl))] {
 		esq = append(esq, linha{{l, BD}})
 	}
@@ -1220,17 +1365,66 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 	return out
 }
 
-func (a *App) painelBaixando(gira string) []linha {
-	pr := a.prog
-	tit := corta(pr.titulo, 42)
-	pre := ""
-	if len(a.urls) > 1 {
-		pre = fmt.Sprintf("%d/%d  ", pr.i+1, len(a.urls))
+func (pr progTela) processando() bool {
+	d := pr.dados
+	return pr.conv != "" || (d != nil && d.total > 0 && d.feito >= d.total && pr.parte >= 1)
+}
+
+// painelLista: one row per download, at most vis of them.
+func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
+	const lb, ls = 12, 22 // bar and status widths
+	lt := max(12, min(cols-4, 84)-lb-ls-6)
+	n := len(a.tarefas)
+	ini := max(0, n-vis) // the newest ones, or around the selected row
+	if marcada {
+		ini = max(0, min(a.selT-vis/2, n-vis))
 	}
-	out := []linha{{{pre + tit + " · " + pr.rot, DM}}, {}}
+	var out []linha
+	for i := ini; i < min(n, ini+vis); i++ {
+		tf := a.tarefas[i]
+		pr, d := tf.prog, tf.prog.dados
+		k, st := 0, tx("comecando")
+		switch {
+		case tf.terminou && tf.res.ok:
+			k, st = lb, "✓"
+		case tf.terminou:
+			st = "✗ " + ou(tf.res.erro, t("falhou"))
+		case !tf.rodando:
+			st = tx("na_fila")
+		case pr.processando():
+			k, st = lb, gira+" "+tx("processando")
+		case pr.arqs > 0:
+			st = gira + " " + t("arquivos", "n", pr.arqs)
+		case d != nil && d.total > 0:
+			frac := min(1, d.feito/d.total)
+			k, st = int(frac*lb+0.5), fmt.Sprintf("%3d%%", int(frac*100+0.5))
+			if d.vel > 0 {
+				st += "  " + tam(d.vel) + "/s"
+			}
+		case d != nil:
+			st = tam(d.feito)
+		}
+		marca, est := "  ", DM
+		if marcada && i == a.selT {
+			marca, est = "❯ ", BD
+		}
+		rot := corta(" · "+pr.rot, 18)
+		nome := corta(pr.titulo, max(4, lt-larg(rot))) + rot
+		out = append(out, linha{{marca, BD}, {padDir(nome, lt), est}, {"  ", ""}, {strings.Repeat("━", k), BD},
+			{strings.Repeat("─", lb-k), DM}, {"  ", ""}, {padDir(corta(simplificar(st), ls), ls), est}})
+	}
+	if n > vis {
+		out = append(out, linha{{fmt.Sprintf("%d/%d", n-a.ativas(), n), DM}})
+	}
+	return out
+}
+
+func painelBaixando(tf *tarefa, gira string) []linha {
+	pr := tf.prog
+	out := []linha{{{corta(pr.titulo, 42) + " · " + pr.rot, DM}}, {}}
 	d := pr.dados
 	switch {
-	case pr.conv != "" || (d != nil && d.total > 0 && d.feito >= d.total && pr.parte >= 1):
+	case pr.processando():
 		msg := tx("processando")
 		if pr.conv != "" {
 			msg = t("convertendo", "x", pr.conv)
@@ -1440,6 +1634,12 @@ func rodarTela() {
 	a.cancelar()
 	a.apagarInfo()
 	a.mu.Unlock()
+	fim := make(chan struct{})
+	go func() { a.fimT.Wait(); close(fim) }()
+	select { // lets the canceled downloads delete their half-written files
+	case <-fim:
+	case <-time.After(2 * time.Second):
+	}
 	sairTela()
 	fmt.Printf("  %s%s%s\n", DM, t("tchau"), R)
 }

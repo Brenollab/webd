@@ -39,6 +39,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- Each link is a `tarefa` with its own goroutine; `JUNTOS` run at once. Half-written files stay in
+  `cache/parcial/<hash>`, so canceling one download never touches another's.
 - Keys: `golang.org/x/term` puts the console in raw mode with VT input (arrows arrive as
   `\x1b[A`, Ctrl+C as `\x03`); `separar()` turns that into keys. Bracketed paste keeps a
   multi-link paste whole. Mouse clicks arrive as SGR sequences (`\x1b[<0;x;yM`) and hit the
