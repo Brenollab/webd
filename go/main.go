@@ -1,0 +1,178 @@
+// webd: video, audio, text and image downloader for the terminal, built on yt-dlp, ffmpeg
+// and gallery-dl. One exe; it downloads the tools it needs next to itself.
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+)
+
+func println2(s string) { fmt.Println("  " + s) }
+
+func mostrarAjuda() {
+	fmt.Println()
+	for _, g := range AJUDA[CFG.Lingua] {
+		for i, l := range g.linhas {
+			nome := ""
+			if i == 0 {
+				nome = g.nome
+			}
+			fmt.Printf("  %s%s%s%s\n", g.cor, padDir(nome, 8), R, l)
+		}
+	}
+	fmt.Printf("\n  %s%s%s\n\n", DM, EXEMPLOS[CFG.Lingua], R)
+}
+
+func cli(args []string) int {
+	pasta, jobs, fmtID, listar := "", 1, "", false
+	var urls, palavras []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-o" && i+1 < len(args):
+			pasta, i = expandir(args[i+1]), i+1
+		case a == "-j" && i+1 < len(args) && reDig.MatchString(args[i+1]):
+			jobs, i = max(1, atoi(args[i+1])), i+1
+		case a == "-f" && i+1 < len(args):
+			fmtID, i = args[i+1], i+1
+		case a == "-F":
+			listar = true
+		case ehURL(a):
+			urls = append(urls, a)
+		default:
+			palavras = append(palavras, a)
+		}
+	}
+	if len(urls) == 0 {
+		fmt.Printf("  %s%s%s\n\n%s", RD, t("nao_conheco", "x", strings.Join(args, " ")), R, USO[CFG.Lingua])
+		return 2
+	}
+	if pasta != "" && pastaProibida(pasta) {
+		fmt.Printf("  %s%s%s\n", RD, t("pasta_sist"), R)
+		return 2
+	}
+	if listar {
+		for _, u := range urls {
+			listarFormatos(u)
+		}
+		return 0
+	}
+	s, erros := montar(palavras, fmtID)
+	for _, e := range erros {
+		fmt.Printf("  %s%s%s\n", RD, e, R)
+	}
+	if len(erros) > 0 {
+		return 2
+	}
+	if baixar(urls, s, pasta, jobs) {
+		return 0
+	}
+	return 1
+}
+
+// expandir: ~ and %VAR% / $VAR in a folder typed by hand.
+func expandir(p string) string {
+	p = strings.Trim(strings.TrimSpace(p), `"`)
+	if casa, err := os.UserHomeDir(); err == nil && (p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`)) {
+		p = filepath.Join(casa, p[1:])
+	}
+	for strings.Count(p, "%") >= 2 { // %USERPROFILE%
+		i := strings.Index(p, "%")
+		j := strings.Index(p[i+1:], "%") + i + 1
+		v, ok := os.LookupEnv(p[i+1 : j])
+		if !ok {
+			break
+		}
+		p = p[:i] + v + p[j+1:]
+	}
+	return os.ExpandEnv(p)
+}
+
+func principal(args []string) int {
+	cmd := ""
+	if len(args) > 0 {
+		cmd = strings.ToLower(args[0])
+	}
+	switch {
+	case len(args) == 0:
+		if !ehTerminal() {
+			fmt.Printf("  %s\n\n%s", t("sem_tela"), USO[CFG.Lingua])
+			return 2
+		}
+		rodarTela()
+	case contem([]string{"-h", "--help", "ajuda", "help", "?"}, cmd):
+		fmt.Printf("\n  %swebd%s %s%s%s\n\n%s", BD, R, DM, VERSAO, R, USO[CFG.Lingua])
+		mostrarAjuda()
+	case contem([]string{"-v", "--version", "versao"}, cmd):
+		fmt.Println("webd " + VERSAO)
+	case contem([]string{"formatos", "formats", "-l"}, cmd):
+		mostrarAjuda()
+	case contem([]string{"instalar", "install"}, cmd):
+		for _, p := range PROGS {
+			if achar(p) == "" {
+				instalar(p)
+			}
+		}
+		ferramentas("-")
+	case contem([]string{"ferramentas", "tools"}, cmd):
+		ferramentas("")
+	case contem([]string{"atualizar", "update"}, cmd):
+		ferramentas("a")
+	case contem([]string{"remover", "uninstall"}, cmd):
+		remover()
+	case cmd == "sites":
+		var f []string
+		for _, a := range args[1:] {
+			if a != "--todos" {
+				f = append(f, a)
+			}
+		}
+		sites(strings.Join(f, " "), contem(args, "--todos"))
+	case cmd == "path":
+		porNoPath(contem(args, "--tirar"))
+	default:
+		return cli(args)
+	}
+	return 0
+}
+
+func main() {
+	exe, _ := os.Executable()
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	definirRaiz(filepath.Dir(exe))
+	carregarConfig()
+	ligarCores()
+	prenderFilhos()
+
+	// Ctrl+C in the command line, or the window closing: log the links that did not finish.
+	// Windows gives a closing console a few seconds; the job then kills the children.
+	sinais := make(chan os.Signal, 1)
+	signal.Notify(sinais, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		s := <-sinais
+		fechando.Store(true)
+		modoCru(false)
+		fmt.Print("\033[?25h\033[?2004l")
+		motivo := t("log_fechou")
+		if s != os.Interrupt {
+			motivo = t("log_janela")
+		}
+		if arq := salvarLog(motivo); arq != "" && s == os.Interrupt {
+			fmt.Printf("\n  %s%s%s", DM, t("log_salvo", "x", arq), R)
+		}
+		fmt.Printf("\n  %s%s%s\n", DM, t("tchau"), R)
+		os.Exit(130)
+	}()
+
+	cod := principal(os.Args[1:])
+	if arq := salvarLog(t("log_fechou")); arq != "" {
+		fmt.Printf("  %s%s%s\n", DM, t("log_salvo", "x", arq), R)
+	}
+	os.Exit(cod)
+}

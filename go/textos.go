@@ -1,0 +1,186 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	R  = "\033[0m"
+	BD = "\033[1m"
+	DM = "\033[2m"
+	RD = "\033[91m"
+	GR = "\033[92m"
+	YL = "\033[93m"
+	CY = "\033[96m"
+)
+
+var TXT = map[string]map[string]string{
+	"pt": {
+		"nao_conheco": "não conheço: {x}",
+		"quis_dizer":  "quis dizer {x}?",
+		"falhou":      "falhou",
+		"convertendo": "convertendo para {x}…",
+		"arquivos":    "{n} arquivos",
+		"resumo":      "{ok} de {n} ok  ·  {pasta}",
+		"pasta_nao":   "essa pasta não existe",
+		"falta":       "Falta o {x}. Baixar agora para bin/ (sem admin)? [S/n] ",
+		"falta_cli":   "Falta o {x}. Rode:  webd instalar",
+		"baixando":    "baixando {x}",
+		"pronto":      "{x} pronto",
+		"extraindo":   "extraindo…",
+		"exe_falhou":  "{x} baixou mas não rodou. Tente de novo.",
+		"antivirus": "O {x} sumiu logo após baixar: quase sempre é o Windows Defender " +
+			"apagando por engano. Adicione a pasta bin às exclusões e baixe de novo.",
+		"sem_win":     "No Linux/Mac instale o {x} pelo gerenciador de pacotes.",
+		"erro_rede":   "falha no download: {x}",
+		"consultando": "consultando versões…",
+		"em_dia":      "em dia",
+		"nova":        "nova: {x}",
+		"ausente":     "não instalado",
+		"sem_rede":    "sem resposta",
+		"remover_q":   "Apagar a pasta bin ({x})? [s/N] ",
+		"removido":    "bin removida",
+		"nada":        "nada para fazer",
+		"sites_n":     "{n} sites",
+		"path_ok":     "pronto: abra um terminal novo e digite  webd",
+		"path_ja":     "já está no PATH",
+		"path_fora":   "tirado do PATH",
+		"path_nix":    "Adicione {x} ao PATH no seu shell.",
+		"cancelado":   "cancelado",
+		"sem_legenda": "o vídeo não tem legenda",
+		"so_galeria":  "{x} só vale com galeria",
+		"tchau":       "até mais",
+		"log_fechou":  "webd fechado",
+		"pede_login": "o site pediu login: repita com o nome do seu navegador, " +
+			"ex.  LINK chrome  (usa os cookies dele)",
+		"log_janela": "janela fechada",
+		"log_faltam": "não terminaram:",
+		"log_erros":  "deram erro:",
+		"log_salvo":  "links pendentes ou com erro salvos em {x}",
+		"sem_tela":   "sem terminal: passe um link, ex.  webd LINK mp3",
+		"pasta_sist": "pasta do sistema: escolha outra (ex. Downloads)",
+	},
+	"en": {
+		"nao_conheco": "unknown: {x}",
+		"quis_dizer":  "did you mean {x}?",
+		"falhou":      "failed",
+		"convertendo": "converting to {x}…",
+		"arquivos":    "{n} files",
+		"resumo":      "{ok} of {n} ok  ·  {pasta}",
+		"pasta_nao":   "that folder does not exist",
+		"falta":       "{x} is missing. Download it to bin/ now (no admin)? [Y/n] ",
+		"falta_cli":   "{x} is missing. Run:  webd install",
+		"baixando":    "downloading {x}",
+		"pronto":      "{x} ready",
+		"extraindo":   "extracting…",
+		"exe_falhou":  "{x} downloaded but did not run. Try again.",
+		"antivirus": "{x} vanished right after download: almost always Windows Defender " +
+			"deleting it by mistake. Add the bin folder to exclusions and retry.",
+		"sem_win":     "On Linux/Mac install {x} with your package manager.",
+		"erro_rede":   "download failed: {x}",
+		"consultando": "checking versions…",
+		"em_dia":      "up to date",
+		"nova":        "new: {x}",
+		"ausente":     "not installed",
+		"sem_rede":    "no answer",
+		"remover_q":   "Delete the bin folder ({x})? [y/N] ",
+		"removido":    "bin removed",
+		"nada":        "nothing to do",
+		"sites_n":     "{n} sites",
+		"path_ok":     "done: open a new terminal and type  webd",
+		"path_ja":     "already on PATH",
+		"path_fora":   "removed from PATH",
+		"path_nix":    "Add {x} to PATH in your shell.",
+		"cancelado":   "canceled",
+		"sem_legenda": "the video has no captions",
+		"so_galeria":  "{x} only works with gallery",
+		"tchau":       "bye",
+		"log_fechou":  "webd closed",
+		"pede_login": "the site asked to sign in: retry with your browser's name, " +
+			"e.g.  LINK chrome  (uses its cookies)",
+		"log_janela": "window closed",
+		"log_faltam": "did not finish:",
+		"log_erros":  "failed:",
+		"log_salvo":  "pending or failed links saved to {x}",
+		"sem_tela":   "no terminal: pass a link, e.g.  webd LINK mp3",
+		"pasta_sist": "system folder: pick another one (e.g. Downloads)",
+	},
+}
+
+// t looks up a message in the current language; kv are pairs like "x", value.
+func t(chave string, kv ...any) string {
+	s := TXT[CFG.Lingua][chave]
+	for i := 0; i+1 < len(kv); i += 2 {
+		s = strings.ReplaceAll(s, "{"+fmt.Sprint(kv[i])+"}", fmt.Sprint(kv[i+1]))
+	}
+	return s
+}
+
+type grupoAjuda struct {
+	cor, nome string
+	linhas    []string
+}
+
+var AJUDA = map[string][]grupoAjuda{
+	"pt": {
+		{RD, "vídeo", []string{"melhor 8k 4k 2k 1080 720 480 360 240 144 pior",
+			"mp4 mkv webm mov avi flv gif ts m4v 3gp wmv mpg ogv",
+			"h264 av1 vp9 hevc  ·  60fps 30fps hdr"}},
+		{GR, "áudio", []string{"mp3 m4a aac opus ogg flac wav alac",
+			"aiff mka wma ac3 eac3 mp2 amr wv tta caf au oga",
+			"320k 256k 192k 128k 64k  ·  audio = original, sem converter"}},
+		{CY, "texto", []string{"tr [md|txt|json]  transcrição com [00:00:00]  (+ 720 etc. = com vídeo)",
+			"legenda [srt|vtt|ass|lrc]  ·  info  ·  desc  ·  comentarios"}},
+		{CY, "imagem", []string{"capa [jpg|png|webp]",
+			"galeria [zip|cbz|10|50|meta|grandes|refazer]"}},
+		{YL, "extras", []string{"playlist  ·  +legenda  +capa  +capitulos  ·  capitulos (divide)",
+			"sem-patrocinio  ·  live  ·  chrome edge firefox brave opera (seu login)"}},
+	},
+	"en": {
+		{RD, "video", []string{"best 8k 4k 2k 1080 720 480 360 240 144 worst",
+			"mp4 mkv webm mov avi flv gif ts m4v 3gp wmv mpg ogv",
+			"h264 av1 vp9 hevc  ·  60fps 30fps hdr"}},
+		{GR, "audio", []string{"mp3 m4a aac opus ogg flac wav alac",
+			"aiff mka wma ac3 eac3 mp2 amr wv tta caf au oga",
+			"320k 256k 192k 128k 64k  ·  audio = original, no conversion"}},
+		{CY, "text", []string{"tr [md|txt|json]  transcript with [00:00:00]  (+ 720 etc. = with video)",
+			"subs [srt|vtt|ass|lrc]  ·  info  ·  desc  ·  comments"}},
+		{CY, "image", []string{"thumb [jpg|png|webp]",
+			"gallery [zip|cbz|10|50|meta|big|redo]"}},
+		{YL, "extras", []string{"playlist  ·  +subs  +thumb  +chapters  ·  chapters (split)",
+			"nosponsor  ·  live  ·  chrome edge firefox brave opera (your login)"}},
+	},
+}
+
+var EXEMPLOS = map[string]string{
+	"pt": "combine:  1080 mkv  ·  4k av1 60fps  ·  mp3 320k +capa  ·  tr txt 720  ·  ogg playlist",
+	"en": "combine:  1080 mkv  ·  4k av1 60fps  ·  mp3 320k +thumb  ·  tr txt 720  ·  ogg playlist",
+}
+
+var USO = map[string]string{
+	"pt": `  webd                        abre a tela de colar link
+  webd LINK [LINK…] [formato] baixa direto     ex.: webd https://… mp3 320k
+  webd LINK -F                lista os formatos que o site oferece
+  webd LINK -f 137+140        baixa um id da lista acima
+      -o PASTA                salva em outra pasta (só desta vez)
+      -j 3                    baixa 3 links ao mesmo tempo
+  webd formatos               todas as palavras de formato
+  webd ferramentas            versões do yt-dlp, ffmpeg, gallery-dl e deno
+  webd instalar | atualizar | remover    essas ferramentas, em bin/
+  webd sites [filtro]         sites suportados
+  webd path                   coloca o webd no PATH (Windows)
+`,
+	"en": `  webd                        opens the paste-a-link screen
+  webd LINK [LINK…] [format]  downloads right away   e.g.: webd https://… mp3 320k
+  webd LINK -F                lists the formats the site offers
+  webd LINK -f 137+140        downloads an id from that list
+      -o FOLDER               saves to another folder (this time only)
+      -j 3                    downloads 3 links at once
+  webd formats                every format word
+  webd tools                  versions of yt-dlp, ffmpeg, gallery-dl and deno
+  webd install | update | uninstall    those tools, in bin/
+  webd sites [filter]         supported sites
+  webd path                   puts webd on PATH (Windows)
+`,
+}

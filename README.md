@@ -1,8 +1,8 @@
 # webd
 
-Baixador de vídeo, áudio, texto e imagem para o terminal, em Python. Um arquivo,
-sem instalar nada: ele mesmo baixa as ferramentas de que precisa (`yt-dlp`,
-`ffmpeg`, `gallery-dl`, `deno`).
+Baixador de vídeo, áudio, texto e imagem para o terminal, em Go. Um `webd.exe` de
+8 MB, sem Python e sem admin: ele mesmo baixa as ferramentas de que precisa
+(`yt-dlp`, `ffmpeg`, `gallery-dl`, `deno`).
 
 ```
                     █ █ █ █▀▀ █▀▄ █▀▄
@@ -31,7 +31,7 @@ Cole o link, escolha numa lista, pronto. Tem três abas:
 
 ## Começando
 
-Precisa de **Python 3.8+**. Só isso.
+Não precisa de nada instalado antes (nem Python).
 
 **Instalar com uma linha** (PowerShell, sem admin), como o `npm install -g` do yoinks:
 
@@ -39,9 +39,10 @@ Precisa de **Python 3.8+**. Só isso.
 irm https://raw.githubusercontent.com/Brenollab/download-WEB/main/instalar.ps1 | iex
 ```
 
-Cria a pasta `Downloads\webd` e põe **tudo** nela: o programa, as ferramentas
+Cria a pasta `Downloads\webd` e põe **tudo** nela: o `webd.exe`, as ferramentas
 (yt-dlp, ffmpeg, gallery-dl, deno), os ajustes, o histórico, o log e os caches. Nada vai
-para o AppData. Põe `webd` no PATH e oferece instalar o Python pelo winget se faltar.
+para o AppData. Põe `webd` no PATH: depois é só abrir um cmd ou PowerShell **novo** e
+digitar `webd` (janelas que já estavam abertas não veem o PATH novo).
 Nada fica rodando em segundo plano: o webd só existe enquanto a janela está aberta, e
 fechar mata tudo o que ele abriu.
 
@@ -55,13 +56,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\webd\instalar.ps1" -Re
 > A linha acima só funciona com o repositório público. Com ele privado, baixe o
 > projeto e rode `powershell -ExecutionPolicy Bypass -File instalar.ps1` na pasta.
 
-Sem instalar:
-
-- **Dois cliques** em `webd.cmd` (ou em `1.15/webd.py`) abre a tela de colar link.
-- **No cmd:** rode `webd path` uma vez e depois, em qualquer cmd novo, só `webd`.
-
-Na primeira vez ele pergunta se pode baixar o `yt-dlp` e o `ffmpeg` para a pasta
-`bin/` (na raiz, usada por todas as versões), **sem pip e sem admin**. Para desfazer: `webd remover`.
+Sem instalar: dois cliques em `go\webd.exe` abre a tela de colar link. Na primeira
+vez ele pergunta se pode baixar as ferramentas para `bin\`, ao lado dele.
+Para desfazer só as ferramentas: `webd remover`.
 
 > Se o `yt-dlp.exe` sumir logo depois de baixar, é o Windows Defender apagando
 > por engano (falso positivo conhecido). Adicione a pasta `bin` às exclusões e
@@ -102,6 +99,7 @@ webd LINK -o D:\Musicas flac      outra pasta, só desta vez
 webd LINK -F                      formatos que o site oferece
 webd LINK -f 137+140              um id dessa lista
 webd formatos                     todas as palavras de formato
+webd ferramentas                  versões do yt-dlp, ffmpeg, gallery-dl e deno
 webd instalar | atualizar | remover
 webd sites tiktok                 sites suportados (filtro opcional)
 ```
@@ -166,24 +164,30 @@ criptografado e o `yt-dlp` não quebra DRM.
 ## Estrutura
 
 ```
-webd.cmd          atalho: dois cliques ou "webd" no cmd (roda a versão atual)
 instalar.ps1      instalador de uma linha (e -Remover para desinstalar)
-1.15/
-  webd.py         o programa (comandos, formatos, downloads)
-  tela.py         a tela cheia de quando roda sem argumentos
-  teste_webd.py   checagem do leitor de formatos (python teste_webd.py)
-  teste_tela.py   roda a tela com teclas falsas e downloads reais
-  NOTAS.md        como funciona por dentro e o que mudou da 1.14
-bin/              ferramentas baixadas (fora do git)
-config.json       ajustes, editáveis à mão (fora do git)
-historico.json    últimos links (fora do git)
-cache/            caches do yt-dlp, gallery-dl e deno (fora do git)
-webd.log          links que não terminaram ou deram erro, anotados ao fechar (fora do git)
+go/
+  webd.exe        o programa pronto (Windows, 64 bits)
+  main.go         comandos do cmd
+  formatos.go     palavras de formato → linha do yt-dlp
+  baixar.go       downloads, conversão, transcrição, sites
+  ferramentas.go  baixa e atualiza yt-dlp, ffmpeg, gallery-dl e deno
+  config.go       ajustes, histórico e webd.log
+  tela.go         a tela cheia de quando roda sem argumentos
+  sistema_*.go    o que muda entre Windows e Linux/Mac
+  *_test.go       testes (go test)
+  NOTAS.md        como funciona por dentro e o que mudou
+  bin/ config.json historico.json cache/ webd.log   criados ao usar (fora do git)
 outros/           colinha de comandos yt-dlp e requisitos
 ```
 
-A pasta `bin/` **não** está no repositório: são ~300 MB de executáveis, o
+A pasta `bin/` **não** está no repositório: são ~470 MB de executáveis, o
 `ffmpeg.exe` sozinho passa do limite de 100 MB por arquivo do GitHub.
+
+Para compilar: instale o Go (1.24+) e rode, na pasta `go`:
+
+```powershell
+go build -trimpath -ldflags "-s -w" -o webd.exe .
+```
 
 ---
 
@@ -191,7 +195,7 @@ A pasta `bin/` **não** está no repositório: são ~300 MB de executáveis, o
 
 O visual da tela (logo de blocos, caixa com botão, painel de escolha, atalhos
 no rodapé) foi inspirado no [yoinks](https://github.com/pablostanley/yoinks),
-de Pablo Stanley, licença MIT. O código aqui é próprio, em Python.
+de Pablo Stanley, licença MIT. O código aqui é próprio, em Go.
 
 Ferramenta pessoal. Baixe só o que você tem direito de baixar: conteúdo
 próprio, material livre ou com permissão de quem publicou. Respeitar os termos

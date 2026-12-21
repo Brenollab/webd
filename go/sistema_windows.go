@@ -1,0 +1,206 @@
+//go:build windows
+
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"golang.org/x/term"
+)
+
+func pastaDownloads(casa string) string {
+	// the real Downloads folder, even when it was moved (another drive, OneDrive)
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_Downloads, 0); err == nil && p != "" {
+		return p
+	}
+	return filepath.Join(casa, "Downloads")
+}
+
+// pastaProibida: Windows' own folders and drive roots never take downloads, so a typo or a
+// hand edit cannot fill (or clean .part files in) a system folder.
+func pastaProibida(p string) bool {
+	p = strings.TrimRight(filepath.Clean(p), `\`)
+	if p == "" || len(p) <= 2 || !filepath.IsAbs(p) { // "", "C:", relative
+		return true
+	}
+	for _, v := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "ProgramW6432"} {
+		if base := strings.TrimRight(os.Getenv(v), `\`); base != "" &&
+			(strings.EqualFold(p, base) || strings.HasPrefix(strings.ToLower(p), strings.ToLower(base)+`\`)) {
+			return true
+		}
+	}
+	return false
+}
+
+// prenderFilhos: yt-dlp, ffmpeg and gallery-dl die with webd, even when the window is closed.
+func prenderFilhos() {
+	job, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	// kill on job close | breakaway ok (explorer and notepad must outlive webd)
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK
+	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err == nil {
+		windows.AssignProcessToJobObject(job, windows.CurrentProcess())
+	}
+	// the handle stays open on purpose: Windows closes it when webd ends, killing the job
+}
+
+func ligarCores() {
+	for _, h := range []windows.Handle{windows.Stdout, windows.Stderr} {
+		var m uint32
+		if windows.GetConsoleMode(h, &m) == nil {
+			windows.SetConsoleMode(h, m|windows.ENABLE_VIRTUAL_TERMINAL_PROCESSING)
+		}
+	}
+}
+
+func ehTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+type tela struct{ cols, rows int }
+
+func tamanhoTela() tela {
+	c, r, err := term.GetSize(int(os.Stdout.Fd()))
+	if err != nil || c <= 0 {
+		return tela{100, 30}
+	}
+	return tela{c, r}
+}
+
+var estadoTerm *term.State
+
+// modoCru: keys one by one, arrows as escape sequences, and Ctrl+C as a plain key (no
+// "Terminate batch job?" and no signal).
+func modoCru(ligar bool) {
+	if ligar {
+		estadoTerm, _ = term.MakeRaw(int(os.Stdin.Fd()))
+	} else if estadoTerm != nil {
+		term.Restore(int(os.Stdin.Fd()), estadoTerm)
+		estadoTerm = nil
+	}
+}
+
+// matarArvore: the whole tree, since yt-dlp also starts ffmpeg.
+func matarArvore(p *os.Process) {
+	c := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(p.Pid))
+	c.Run()
+	p.Kill()
+}
+
+// abrirSolto starts a program that must outlive webd (webd's job kills everything else).
+func abrirSolto(nome string, args ...string) {
+	c := exec.Command(nome, args...)
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x01000000} // CREATE_BREAKAWAY_FROM_JOB
+	if c.Start() != nil {
+		exec.Command(nome, args...).Start() // an outer job may forbid breakaway
+	}
+}
+
+func abrirPasta(arq, pasta string) {
+	if st, err := os.Stat(arq); err == nil && !st.IsDir() {
+		abrirSolto("explorer", "/select,", arq)
+	} else {
+		abrirSolto("explorer", pasta)
+	}
+}
+
+func abrirArquivo(arq string) { abrirSolto("notepad", arq) }
+
+var (
+	user32   = windows.NewLazySystemDLL("user32.dll")
+	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
+)
+
+// areaTransf: the clipboard text, or "" on any failure.
+func areaTransf() string {
+	if r, _, _ := user32.NewProc("OpenClipboard").Call(0); r == 0 {
+		return ""
+	}
+	defer user32.NewProc("CloseClipboard").Call()
+	h, _, _ := user32.NewProc("GetClipboardData").Call(13) // CF_UNICODETEXT
+	if h == 0 {
+		return ""
+	}
+	p, _, _ := kernel32.NewProc("GlobalLock").Call(h)
+	if p == 0 {
+		return ""
+	}
+	defer kernel32.NewProc("GlobalUnlock").Call(h)
+	return strings.TrimSpace(windows.UTF16PtrToString(*(**uint16)(unsafe.Pointer(&p))))
+}
+
+// simples: the classic console font (Consolas) lacks some glyphs; Windows Terminal has them.
+func simples() bool { return os.Getenv("WT_SESSION") == "" }
+
+// porNoPath adds (or with tirar, removes) webd's folder to the user PATH.
+func porNoPath(tirar bool) {
+	alvo := ROOT
+	k, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	atual, tipo, err := k.GetStringValue("Path")
+	if err != nil {
+		atual, tipo = "", registry.EXPAND_SZ
+	}
+	var partes []string
+	for _, p := range strings.Split(atual, ";") {
+		if p != "" {
+			partes = append(partes, p)
+		}
+	}
+	mesmo := func(p string) bool { return strings.EqualFold(strings.TrimRight(p, `\`), alvo) }
+	tem := false
+	for _, p := range partes {
+		tem = tem || mesmo(p)
+	}
+	if tem != tirar {
+		if tirar {
+			println2(DM + t("nada") + R)
+		} else {
+			println2(DM + t("path_ja") + R)
+		}
+		return
+	}
+	if tirar {
+		var fica []string
+		for _, p := range partes {
+			if !mesmo(p) {
+				fica = append(fica, p)
+			}
+		}
+		partes = fica
+	} else {
+		partes = append(partes, alvo)
+	}
+	novo := strings.Join(partes, ";")
+	if tipo == registry.SZ {
+		err = k.SetStringValue("Path", novo)
+	} else {
+		err = k.SetExpandStringValue("Path", novo)
+	}
+	if err != nil {
+		return
+	}
+	// tell Explorer the environment changed so new terminals see it
+	env, _ := windows.UTF16PtrFromString("Environment")
+	user32.NewProc("SendMessageTimeoutW").Call(0xFFFF, 0x1A, 0, uintptr(unsafe.Pointer(env)), 2, 5000, 0)
+	if tirar {
+		println2(GR + "✓" + R + " " + t("path_fora"))
+	} else {
+		println2(GR + "✓" + R + " " + t("path_ok"))
+	}
+}

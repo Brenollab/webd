@@ -22,3 +22,8 @@ sandbox/
 historico.json
 webd-*.json
 cache/
+
+# Python version (1.13, 1.15) stays only on this PC
+python/
+# portable Go and its caches
+_tools/

@@ -1,0 +1,531 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// evento: how a download talks to the full-screen UI (proc, titulo, progresso, convertendo, galeria).
+type evento func(ev string, dado any)
+
+type progresso struct{ feito, total, vel, eta float64 }
+
+type resultado struct {
+	ok       bool
+	titulo   string
+	arquivos []string
+	erro     string
+}
+
+func num(x string) float64 {
+	f, err := strconv.ParseFloat(x, 64)
+	if err != nil {
+		return 0
+	}
+	return f
+}
+
+// iniciar starts a child with stdout and stderr merged into one line reader.
+func iniciar(c *exec.Cmd, cb evento) (*bufio.Scanner, error) {
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	c.Stdout, c.Stderr = pw, pw
+	err = c.Start()
+	pw.Close()
+	if err != nil {
+		pr.Close()
+		return nil, err
+	}
+	if cb != nil {
+		cb("proc", c.Process)
+	}
+	sc := bufio.NewScanner(pr)
+	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	return sc, nil
+}
+
+// rodarYtdlp runs yt-dlp and draws one progress line (or sends events to cb).
+func rodarYtdlp(cmd []string, quieto bool, cb evento) resultado {
+	c := comando(cmd[0], cmd[1:]...)
+	sc, err := iniciar(c, cb)
+	if err != nil {
+		return resultado{erro: err.Error()}
+	}
+	var r resultado
+	for sc.Scan() {
+		linha := strings.TrimRight(sc.Text(), "\r ")
+		switch {
+		case strings.HasPrefix(linha, "@T"):
+			if r.titulo != "" && !quieto {
+				nome := r.titulo
+				if len(r.arquivos) > 0 {
+					nome = filepath.Base(r.arquivos[len(r.arquivos)-1])
+				}
+				okLinha(nome)
+			}
+			r.titulo = linha[2:]
+			if cb != nil {
+				cb("titulo", r.titulo)
+			} else if !quieto {
+				fmt.Printf("  %s%s%s\n", BD, r.titulo, R)
+			}
+		case strings.HasPrefix(linha, "@P") && (cb != nil || !quieto):
+			p := strings.Split(linha[2:], "|")
+			for len(p) < 5 {
+				p = append(p, "")
+			}
+			d := progresso{num(p[0]), num(p[1]), num(p[3]), num(p[4])}
+			if d.total == 0 {
+				d.total = num(p[2])
+			}
+			if cb != nil {
+				cb("progresso", d)
+			} else {
+				barra(d.feito, d.total, d.vel, d.eta)
+			}
+		case strings.HasPrefix(linha, "@F"):
+			r.arquivos = append(r.arquivos, linha[2:])
+		case strings.Contains(linha, "ERROR:"):
+			r.erro = strings.TrimSpace(strings.SplitN(linha, "ERROR:", 2)[1])
+		}
+	}
+	r.ok = c.Wait() == nil
+	if cb != nil {
+		cb("fim", c.Process)
+	}
+	return r
+}
+
+func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
+	cmd := []string{"-d", pasta, "--sleep-request", "0.5"}
+	// its cache (logins, cookies) goes to webd's folder instead of AppData
+	if os.MkdirAll(CACHE, 0o755) == nil {
+		cfg := filepath.Join(CACHE, "gallery-dl.json")
+		b, _ := json.Marshal(map[string]any{"cache": map[string]string{"file": filepath.Join(CACHE, "gallery-dl.sqlite3")}})
+		if os.WriteFile(cfg, b, 0o644) == nil {
+			cmd = append(cmd, "-c", cfg)
+		}
+	}
+	if s.N > 0 {
+		cmd = append(cmd, "--range", fmt.Sprintf("1-%d", s.N))
+	}
+	if s.Nav != "" {
+		cmd = append(cmd, "--cookies-from-browser", s.Nav)
+	}
+	extras := [][2]string{{"zip", "--zip"}, {"cbz", "--cbz"}, {"meta", "--write-metadata"},
+		{"refazer", "--no-skip"}}
+	for _, e := range extras {
+		if s.Mods[e[0]] {
+			cmd = append(cmd, e[1])
+		}
+	}
+	if s.Mods["grandes"] {
+		cmd = append(cmd, "--filesize-min", "100k")
+	}
+	if !quieto {
+		fmt.Printf("  %s%s%s\n", BD, url, R)
+	}
+	c := comando(ou(achar("gallery-dl"), "gallery-dl"), append(cmd, url)...)
+	sc, err := iniciar(c, cb)
+	if err != nil {
+		return resultado{erro: err.Error()}
+	}
+	n, erro, ultimo := 0, "", ""
+	for sc.Scan() {
+		linha := strings.TrimSpace(sc.Text())
+		if strings.Contains(linha, "][error]") {
+			p := strings.SplitN(linha, "]", 3)
+			erro = strings.TrimSpace(p[len(p)-1])
+		} else if linha != "" && !strings.HasPrefix(linha, "#") && !strings.HasPrefix(linha, "[") {
+			n, ultimo = n+1, linha
+			if cb != nil {
+				cb("galeria", n)
+			} else if !quieto {
+				fmt.Printf("\r    %s↓ %s%s\033[K", DM, t("arquivos", "n", n), R)
+			}
+		}
+	}
+	ok := c.Wait() == nil
+	if cb != nil {
+		cb("fim", c.Process)
+	}
+	// the last saved path lets the UI point at the folder; the CLI shows the count
+	arq := t("arquivos", "n", n)
+	if cb != nil && ultimo != "" {
+		arq = ultimo
+	}
+	return resultado{ok, url, []string{arq}, erro}
+}
+
+// executar downloads one link with a spec. Tries the fastest way first: cached probe info,
+// then a fresh run, then with deno solving the JavaScript challenge.
+func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, cancelado func() bool) resultado {
+	inicio := time.Now().Add(-2 * time.Second)
+	var r resultado
+	if s.Tipo == "galeria" {
+		r = rodarGaleria(s, url, pasta, quieto, cb)
+	} else {
+		type jeito struct {
+			info   string
+			rapido bool
+		}
+		rap := CFG.ModoRapido
+		var jeitos []jeito
+		if info != "" {
+			jeitos = append(jeitos, jeito{info, rap})
+		}
+		jeitos = append(jeitos, jeito{"", rap})
+		if rap {
+			jeitos = append(jeitos, jeito{"", false})
+		}
+		var conv *conversao
+		for _, j := range jeitos {
+			var cmd []string
+			cmd, conv = cmdYtdlp(s, url, pasta, j.info, j.rapido)
+			r = rodarYtdlp(cmd, quieto, cb)
+			// cached media links expire, so any failure there retries fresh
+			if r.ok || (cancelado != nil && cancelado()) || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
+				break
+			}
+		}
+		if r.ok && conv != nil {
+			if cb != nil {
+				cb("convertendo", conv.ext)
+			}
+			var novos []string
+			for _, a := range r.arquivos {
+				if n := converter(a, conv.ext, conv.tentativas, s.Abr, quieto || cb != nil); n != "" {
+					novos = append(novos, n)
+				} else {
+					r.ok, r.erro = false, t("convertendo", "x", conv.ext)+" "+t("falhou")
+				}
+			}
+			r.arquivos = novos
+		}
+		if r.ok && s.Tipo == "tr" && converterTranscricoes(s.Trf, pasta, inicio) == 0 {
+			r.ok, r.erro = false, ou(r.erro, t("sem_legenda"))
+		}
+	}
+	r.erro = explicar(r.erro)
+	return r
+}
+
+// explicar swaps yt-dlp's long sign-in error for what to do about it.
+func explicar(erro string) string {
+	if strings.Contains(erro, "confirm you") || strings.Contains(erro, "--cookies") {
+		return t("pede_login")
+	}
+	return erro
+}
+
+func converter(arq, ext string, tentativas [][]string, abr string, quieto bool) string {
+	if strings.EqualFold(filepath.Ext(arq), "."+ext) || !existe(arq) {
+		return arq
+	}
+	dst := strings.TrimSuffix(arq, filepath.Ext(arq)) + "." + ext
+	if !quieto {
+		fmt.Printf("\r    %s%s%s\033[K", DM, t("convertendo", "x", ext), R)
+	}
+	for _, args := range tentativas {
+		args = append([]string{}, args...)
+		if abr != "" && contem(args, "-vn") {
+			for i := range args {
+				if args[i] == "-b:a" && i+1 < len(args) {
+					args = append(args[:i], args[i+2:]...)
+					break
+				}
+			}
+			args = append(args, "-b:a", abr)
+		}
+		c := comando(achar("ffmpeg"), append(append([]string{"-y", "-v", "error", "-i", arq}, args...), dst)...)
+		if c.Run() == nil {
+			os.Remove(arq)
+			return dst
+		}
+	}
+	os.Remove(dst)
+	return ""
+}
+
+func hms(seg float64) string {
+	s := int(seg)
+	return fmt.Sprintf("%02d:%02d:%02d", s/3600, s%3600/60, s%60)
+}
+
+type trecho struct {
+	ini   float64
+	texto string
+}
+
+func trechosJSON3(arq string) ([]trecho, error) {
+	b, err := os.ReadFile(arq)
+	if err != nil {
+		return nil, err
+	}
+	var d struct {
+		Events []struct {
+			T    float64 `json:"tStartMs"`
+			Segs []struct {
+				U string `json:"utf8"`
+			} `json:"segs"`
+		} `json:"events"`
+	}
+	if err := json.Unmarshal(b, &d); err != nil {
+		return nil, err
+	}
+	var out []trecho
+	for _, ev := range d.Events {
+		var sb strings.Builder
+		for _, s := range ev.Segs {
+			sb.WriteString(s.U)
+		}
+		if txt := strings.Join(strings.Fields(sb.String()), " "); txt != "" {
+			out = append(out, trecho{ev.T / 1000, txt})
+		}
+	}
+	return out, nil
+}
+
+var travaTr sync.Mutex
+
+// converterTranscricoes: json3 captions → [HH:MM:SS] text in md/txt/json.
+// Languages with the same text collapse into one file.
+func converterTranscricoes(trf, pasta string, desde time.Time) int {
+	travaTr.Lock()
+	defer travaTr.Unlock()
+	arqs, _ := filepath.Glob(filepath.Join(pasta, "*", "*.json3"))
+	sort.Slice(arqs, func(i, j int) bool {
+		di, dj := filepath.Dir(arqs[i]), filepath.Dir(arqs[j])
+		if di != dj {
+			return di < dj
+		}
+		return len(filepath.Base(arqs[i])) < len(filepath.Base(arqs[j]))
+	})
+	feitos, vistos := 0, map[string]bool{}
+	for _, arq := range arqs {
+		if st, err := os.Stat(arq); err != nil || st.ModTime().Before(desde) {
+			continue
+		}
+		trechos, err := trechosJSON3(arq)
+		if err != nil {
+			continue
+		}
+		chaveS := filepath.Dir(arq)
+		for _, x := range trechos {
+			chaveS += fmt.Sprintf("\x00%v\x00%s", x.ini, x.texto)
+		}
+		if vistos[chaveS] {
+			os.Remove(arq)
+			continue
+		}
+		vistos[chaveS] = true
+		base := strings.TrimSuffix(filepath.Base(arq), ".json3")
+		titulo, idioma := base, ""
+		if i := strings.LastIndex(base, "."); i >= 0 {
+			titulo, idioma = base[:i], base[i+1:]
+		}
+		var corpo string
+		switch trf {
+		case "json":
+			type item struct {
+				Inicio float64 `json:"inicio"`
+				Tempo  string  `json:"tempo"`
+				Texto  string  `json:"texto"`
+			}
+			itens := []item{}
+			for _, x := range trechos {
+				itens = append(itens, item{float64(int(x.ini*1000+0.5)) / 1000, hms(x.ini), x.texto})
+			}
+			var sb strings.Builder
+			enc := json.NewEncoder(&sb)
+			enc.SetEscapeHTML(false)
+			enc.SetIndent("", "  ")
+			enc.Encode(map[string]any{"titulo": titulo, "idioma": idioma, "trechos": itens})
+			corpo = sb.String()
+		case "md":
+			partes := make([]string, len(trechos))
+			for i, x := range trechos {
+				partes[i] = "**[" + hms(x.ini) + "]** " + x.texto
+			}
+			corpo = "# " + titulo + "\n\n" + strings.Join(partes, "\n\n") + "\n"
+		default:
+			partes := make([]string, len(trechos))
+			for i, x := range trechos {
+				partes[i] = "[" + hms(x.ini) + "] " + x.texto
+			}
+			corpo = strings.Join(partes, "\n") + "\n"
+		}
+		if os.WriteFile(strings.TrimSuffix(arq, ".json3")+"."+trf, []byte(corpo), 0o644) == nil {
+			os.Remove(arq)
+			feitos++
+		}
+	}
+	return feitos
+}
+
+func okLinha(nome string) { fmt.Printf("\r    %s✓%s %s%s%s\033[K\n", GR, R, DM, nome, R) }
+func falha(msg string)    { fmt.Printf("\r    %s✗ %s%s\033[K\n", RD, msg, R) }
+
+var travaSaida sync.Mutex
+
+func baixarUm(s Spec, url, pasta string, quieto bool) bool {
+	r := executar(s, url, pasta, quieto, nil, "", nil)
+	marcarFim(url, r)
+	nome := ou(r.titulo, url)
+	if len(r.arquivos) > 0 {
+		nome = filepath.Base(r.arquivos[len(r.arquivos)-1])
+	}
+	travaSaida.Lock()
+	defer travaSaida.Unlock()
+	switch {
+	case quieto && r.ok:
+		fmt.Printf("  %s✓%s %s\n", GR, R, nome)
+	case quieto:
+		fmt.Printf("  %s✗%s %s  %s%s%s\n", RD, R, url, DM, r.erro, R)
+	case r.ok:
+		okLinha(nome)
+	default:
+		if r.titulo == "" {
+			fmt.Printf("  %s%s%s\n", BD, url, R)
+		}
+		falha(ou(r.erro, t("falhou")))
+	}
+	return r.ok
+}
+
+func baixar(urls []string, s Spec, pasta string, jobs int) bool {
+	pasta = ou(pasta, CFG.Pasta)
+	progs := []string{"yt-dlp", "ffmpeg"}
+	if s.Tipo == "galeria" {
+		progs = []string{"gallery-dl"}
+	}
+	if !garantir(progs...) {
+		return false
+	}
+	os.MkdirAll(pasta, 0o755)
+	for _, u := range urls {
+		marcar(u, "fila", "")
+	}
+	fmt.Println()
+	ok := 0
+	if jobs > 1 && len(urls) > 1 {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		vez := make(chan struct{}, jobs)
+		for _, u := range urls {
+			wg.Add(1)
+			vez <- struct{}{}
+			go func() {
+				defer wg.Done()
+				if baixarUm(s, u, pasta, true) {
+					mu.Lock()
+					ok++
+					mu.Unlock()
+				}
+				<-vez
+			}()
+		}
+		wg.Wait()
+	} else {
+		for _, u := range urls {
+			if baixarUm(s, u, pasta, false) {
+				ok++
+			}
+		}
+	}
+	if len(urls) > 1 {
+		fmt.Printf("\n  %s%s%s\n", DM, t("resumo", "ok", ok, "n", len(urls), "pasta", pasta), R)
+	} else {
+		fmt.Printf("  %s%s%s\n", DM, pasta, R)
+	}
+	return ok == len(urls)
+}
+
+func listarFormatos(url string) {
+	if garantir("yt-dlp") {
+		c := comando(achar("yt-dlp"), "-F", "-q", "--no-playlist", "--no-warnings", url)
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+		c.Run()
+	}
+}
+
+var reAdulto = regexp.MustCompile(`(?i)porn|xxx|hentai|xvideos|xnxx|xham|fap|rule34|nsfw|redtube|` +
+	`youporn|spankbang|nuvid|slutload|tnaflix|naked|nude|lewd|beeg|nubiles|manyvids|chaturbate|` +
+	`stripchat|bongacams|camsoda|cam4|erome|eroprofile|erocast|eporner|drtuber|empflix|` +
+	`youjizz|thisvid|redgifs|e621|exhentai|motherless|8muses|hitomi`)
+
+// adulto: also "sex" when not preceded by "s" (RE2 has no lookbehind).
+func adulto(n string) bool {
+	if reAdulto.MatchString(n) {
+		return true
+	}
+	l := strings.ToLower(n)
+	for i := strings.Index(l, "sex"); i >= 0; {
+		if i == 0 || l[i-1] != 's' {
+			return true
+		}
+		j := strings.Index(l[i+1:], "sex")
+		if j < 0 {
+			break
+		}
+		i += j + 1
+	}
+	return false
+}
+
+func sites(filtro string, todos bool) {
+	if !garantir("yt-dlp") {
+		return
+	}
+	nomes := map[string]bool{}
+	out, _ := comando(achar("yt-dlp"), "--list-extractors").Output()
+	for _, l := range strings.Split(string(out), "\n") {
+		l = strings.TrimSpace(l)
+		if l != "" && !strings.HasSuffix(l, "(CURRENTLY BROKEN)") {
+			nomes[l] = true
+		}
+	}
+	if g := achar("gallery-dl"); g != "" {
+		out, _ := comando(g, "--list-extractors").Output()
+		for _, l := range strings.Split(string(out), "\n") {
+			if _, depois, ok := strings.Cut(l, "Category: "); ok {
+				if f := strings.Fields(depois); len(f) > 0 {
+					nomes[f[0]] = true
+				}
+			}
+		}
+	}
+	var lista []string
+	for n := range nomes {
+		if (todos || !adulto(n)) && strings.Contains(strings.ToLower(n), strings.ToLower(filtro)) {
+			lista = append(lista, n)
+		}
+	}
+	sort.Slice(lista, func(i, j int) bool { return strings.ToLower(lista[i]) < strings.ToLower(lista[j]) })
+	const larg = 26
+	cols := max(1, (tamanhoTela().cols-2)/larg)
+	for i := 0; i < len(lista); i += cols {
+		var sb strings.Builder
+		sb.WriteString("  ")
+		for _, n := range lista[i:min(i+cols, len(lista))] {
+			if len(n) > larg-2 {
+				n = n[:larg-2]
+			}
+			sb.WriteString(fmt.Sprintf("%-*s", larg, n))
+		}
+		fmt.Println(sb.String())
+	}
+	fmt.Printf("\n  %s%s%s\n", DM, t("sites_n", "n", len(lista)), R)
+}

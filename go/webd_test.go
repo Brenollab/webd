@@ -1,0 +1,225 @@
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func preparar(t *testing.T) string {
+	dir := t.TempDir()
+	definirRaiz(dir)
+	CFG = padrao()
+	return dir
+}
+
+func spec(t *testing.T, txt string) Spec {
+	t.Helper()
+	s, erros := montar(strings.Fields(txt), "")
+	if len(erros) > 0 {
+		t.Fatalf("%q: %v", txt, erros)
+	}
+	return s
+}
+
+func depois(c []string, flag string) string {
+	if i := slices.Index(c, flag); i >= 0 && i+1 < len(c) {
+		return c[i+1]
+	}
+	return ""
+}
+
+func TestFormatos(t *testing.T) {
+	preparar(t)
+	if s := spec(t, ""); s.Tipo != "video" || s.Ext != "mp4" {
+		t.Fatal(s)
+	}
+	if s := spec(t, "1080p mkv av1 60fps"); s.Altura != 1080 || s.Ext != "mkv" || s.Codec != "av01" || s.FPS != "[fps>=50]" {
+		t.Fatal(s)
+	}
+	if s := spec(t, "mp3 320k +capa"); s.Tipo != "audio" || s.Ext != "mp3" || s.Abr != "320k" || !s.Mods["+capa"] {
+		t.Fatal(s)
+	}
+	if spec(t, "ogg").Ext != "ogg" || AUD_YT["ogg"] != "vorbis" || spec(t, "wma").Tipo != "audio" {
+		t.Fatal("ogg/wma")
+	}
+	if spec(t, "audio").Ext != "" || spec(t, "128k").Ext != "mp3" {
+		t.Fatal("audio")
+	}
+	if s := spec(t, "tr txt"); s.Tipo != "tr" || s.Trf != "txt" || s.ComVideo {
+		t.Fatal(s)
+	}
+	if !spec(t, "transcrição 720").ComVideo || spec(t, "thumb png").Ext != "png" {
+		t.Fatal("tr/thumb")
+	}
+	if spec(t, "srt").Tipo != "legenda" || spec(t, "info").Tipo != "info" || spec(t, "ts").Ext != "ts" {
+		t.Fatal("srt/info/ts")
+	}
+	if s := spec(t, "galeria cbz 10 chrome"); s.Tipo != "galeria" || s.N != 10 || s.Nav != "chrome" || !s.Mods["cbz"] {
+		t.Fatal(s)
+	}
+	if _, e := montar([]string{"mp33"}, ""); len(e) == 0 || !strings.Contains(e[0], "mp3") {
+		t.Fatal(e)
+	}
+
+	c, conv := cmdYtdlp(spec(t, "wma 128k"), "https://x", "C:/tmp", "", true)
+	if conv == nil || conv.ext != "wma" || slices.Contains(c, "-x") {
+		t.Fatal(c)
+	}
+	c, conv = cmdYtdlp(spec(t, "ogg"), "https://x", "C:/tmp", "", true)
+	if conv != nil || depois(c, "--audio-format") != "vorbis" {
+		t.Fatal(c)
+	}
+	c, _ = cmdYtdlp(spec(t, "4k webm"), "https://x", "C:/tmp", "", true)
+	if !strings.HasPrefix(depois(c, "-f"), "bv[height<=2160][ext=webm]") {
+		t.Fatal(c)
+	}
+}
+
+// bugs found in the 1.14 review
+func TestRevisao114(t *testing.T) {
+	preparar(t)
+	if !ehURL("youtu.be/abc") || !ehURL("https://x.com/a") || ehURL("mp3") || ehURL("1080") {
+		t.Fatal("ehURL")
+	}
+	if _, e := montar([]string{"zip"}, ""); len(e) == 0 {
+		t.Fatal("zip sozinho")
+	}
+	if _, e := montar([]string{"mp3", "10"}, ""); len(e) == 0 {
+		t.Fatal("mp3 10")
+	}
+	if _, e := montar([]string{"galeria", "zip", "10"}, ""); len(e) > 0 {
+		t.Fatal(e)
+	}
+	s, _ := montar([]string{"mp3"}, "251")
+	if c, _ := cmdYtdlp(s, "https://x", "C:/tmp", "", true); depois(c, "-f") != "251" {
+		t.Fatal(c)
+	}
+	if c, _ := cmdYtdlp(spec(t, "flv"), "https://x", "C:/tmp", "", true); !slices.Contains(c, "-S") {
+		t.Fatal(c)
+	}
+}
+
+// hand edits that make no sense go back to the factory value; settings reach the command
+func TestAjustes(t *testing.T) {
+	dir := preparar(t)
+	os.WriteFile(CONFIG, []byte(`{"partes_paralelas": "muito", "lingua": "fr", "modo_rapido": "sim",
+		"video_padrao": "xyz", "pasta": "D:/videos", "historico": ["https://a.com/1"]}`), 0o644)
+	carregarConfig()
+	if CFG.PartesParalelas != 4 || CFG.Lingua != "pt" || !CFG.ModoRapido || CFG.VideoPadrao != "mp4" || CFG.Pasta != "D:/videos" {
+		t.Fatal(CFG)
+	}
+	var salvo map[string]any
+	b, _ := os.ReadFile(CONFIG)
+	if json.Unmarshal(b, &salvo) != nil || len(salvo) != 11 || salvo["historico"] != nil {
+		t.Fatal(string(b)) // rewritten complete, history moved out
+	}
+	if h := lerHistorico(); len(h) != 1 || h[0] != "https://a.com/1" {
+		t.Fatal(h)
+	}
+	CFG.NavegadorCookies, CFG.TirarPatrocinio, CFG.VideoPadrao, CFG.ModoRapido = "firefox", true, "mkv", false
+	s := spec(t, "")
+	if s.Nav != "firefox" || !s.Mods["sem-patrocinio"] || s.Ext != "mkv" {
+		t.Fatal(s)
+	}
+	c, _ := cmdYtdlp(s, "https://x", "C:/tmp", "", CFG.ModoRapido)
+	if slices.Contains(c, "--no-js-runtimes") || !slices.Contains(c, "--sponsorblock-remove") || !slices.Contains(c, "firefox") {
+		t.Fatal(c)
+	}
+	c, _ = cmdYtdlp(spec(t, "mp3"), "https://x", "C:/tmp", "i.json", true)
+	if !slices.Equal(c[len(c)-2:], []string{"--load-info-json", "i.json"}) || !slices.Contains(c, "--no-js-runtimes") ||
+		!slices.Contains(c, "--embed-thumbnail") {
+		t.Fatal(c)
+	}
+	if depois(c, "--cache-dir") != filepath.Join(dir, "cache", "yt-dlp") {
+		t.Fatal(c)
+	}
+}
+
+func TestLog(t *testing.T) {
+	preparar(t)
+	marcar("https://a.com/1", "fila", "")
+	marcar("https://a.com/1", "fila", "")
+	marcar("https://a.com/2", "fila", "")
+	marcar("https://a.com/3", "fila", "")
+	marcar("https://a.com/2", "erro", "404")
+	marcar("https://a.com/3", "tirar", "")
+	arq := salvarLog("teste")
+	b, _ := os.ReadFile(arq)
+	txt := string(b)
+	if strings.Count(txt, "a.com/1") != 1 || !strings.Contains(txt, "a.com/2  (404)") || strings.Contains(txt, "a.com/3") {
+		t.Fatal(txt)
+	}
+	if salvarLog("de novo") != "" {
+		t.Fatal("a second save with nothing new must not write")
+	}
+}
+
+func TestTeclas(t *testing.T) {
+	ks, resto := separar("ab\x1b[A\x1b[200~https://x.com/a\r\nhttps://y.com\x1b[201~\x1b")
+	if !slices.Equal(ks, []string{"a", "b", "up", "colar:https://x.com/a\r\nhttps://y.com", "\x1b"}) || resto != "" {
+		t.Fatalf("%q %q", ks, resto)
+	}
+	if ks, resto = separar("x\x1b[20"); !slices.Equal(ks, []string{"x"}) || resto != "\x1b[20" {
+		t.Fatalf("%q %q", ks, resto)
+	}
+	if !adulto("Pornhub") || !adulto("xsexy") || adulto("Essex") || adulto("YouTube") {
+		t.Fatal("adulto")
+	}
+	if !novaOuIgual("2026.12.12", "2026.12.12") || novaOuIgual("1.31.9", "1.31.10") {
+		t.Fatal("versao")
+	}
+}
+
+func TestTranscricao(t *testing.T) {
+	dir := preparar(t)
+	sub := filepath.Join(dir, "Video")
+	os.MkdirAll(sub, 0o755)
+	j := `{"events":[{"tStartMs":0,"segs":[{"utf8":"Oi "},{"utf8":"mundo"}]},{"tStartMs":3500,"segs":[{"utf8":"\n"}]},{"tStartMs":61000,"segs":[{"utf8":"tchau"}]}]}`
+	os.WriteFile(filepath.Join(sub, "Video.pt.json3"), []byte(j), 0o644)
+	os.WriteFile(filepath.Join(sub, "Video.pt-BR.json3"), []byte(j), 0o644) // same text: collapses
+	if n := converterTranscricoes("txt", dir, time.Now().Add(-time.Minute)); n != 1 {
+		t.Fatal(n)
+	}
+	b, _ := os.ReadFile(filepath.Join(sub, "Video.pt.txt"))
+	if string(b) != "[00:00:00] Oi mundo\n[00:01:01] tchau\n" {
+		t.Fatalf("%q", b)
+	}
+	if m, _ := filepath.Glob(filepath.Join(sub, "*.json3")); len(m) != 0 {
+		t.Fatal(m)
+	}
+}
+
+func TestPastaProibida(t *testing.T) {
+	for _, p := range []string{`C:\`, `C:`, `C:\Windows`, `c:\windows\system32`, `C:\Program Files\x`, `C:\ProgramData`, `pasta`, ``} {
+		if !pastaProibida(p) {
+			t.Error("deveria recusar", p)
+		}
+	}
+	casa, _ := os.UserHomeDir()
+	for _, p := range []string{filepath.Join(casa, "Downloads"), `D:\Videos`, `C:\Windowsx`} {
+		if pastaProibida(p) {
+			t.Error("deveria aceitar", p)
+		}
+	}
+	dir := preparar(t)
+	os.WriteFile(CONFIG, []byte(`{"pasta": "C:\\Windows\\System32"}`), 0o644)
+	carregarConfig()
+	if CFG.Pasta == `C:\Windows\System32` {
+		t.Fatal("hand-edited system folder kept")
+	}
+	// remover only deletes webd's own files from bin
+	os.MkdirAll(filepath.Join(dir, "bin", "yt-dlp_win"), 0o755)
+	os.WriteFile(filepath.Join(dir, "bin", "ffmpeg.exe"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(dir, "bin", "meu.txt"), []byte("x"), 0o644)
+	entrada = bufio.NewReader(strings.NewReader("s\n"))
+	remover()
+	if !existe(filepath.Join(dir, "bin", "meu.txt")) || existe(filepath.Join(dir, "bin", "ffmpeg.exe")) || existe(filepath.Join(dir, "bin", "yt-dlp_win")) {
+		t.Fatal("remover")
+	}
+}

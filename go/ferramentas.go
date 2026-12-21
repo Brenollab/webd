@@ -1,0 +1,522 @@
+package main
+
+import (
+	"archive/zip"
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"time"
+)
+
+var WIN = runtime.GOOS == "windows"
+
+// Windows: the unpacked yt-dlp build starts ~0.9 s faster than yt-dlp.exe, which unzips itself every run
+var URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/" +
+	map[bool]string{true: "yt-dlp_win.zip", false: "yt-dlp"}[WIN]
+
+const (
+	URL_DENO    = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
+	API_DENO    = "https://api.github.com/repos/denoland/deno/releases/latest"
+	URL_FFMPEG  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
+	API_YTDLP   = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+	API_FFMPEG  = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
+	API_GDL     = "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30"
+	GDL_RESERVA = "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe"
+)
+
+// deno solves YouTube's JavaScript challenges: only used when the fast path is refused
+var PROGS = []string{"yt-dlp", "ffmpeg", "gallery-dl", "deno"}
+
+func exeDe(prog string) string {
+	if WIN {
+		return prog + ".exe"
+	}
+	return prog
+}
+
+func existe(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func achar(prog string) string {
+	exe := exeDe(prog)
+	for _, local := range []string{filepath.Join(BIN, prog+"_win", exe), filepath.Join(BIN, exe)} {
+		if existe(local) { // the unpacked yt-dlp has a folder of its own
+			return local
+		}
+	}
+	p, _ := exec.LookPath(prog)
+	return p
+}
+
+func ambiente() []string {
+	return append(os.Environ(), "PYTHONIOENCODING=utf-8", "PYTHONUTF8=1",
+		"DENO_DIR="+filepath.Join(CACHE, "deno"))
+}
+
+// comando: a child process with webd's environment and no extra window.
+func comando(nome string, args ...string) *exec.Cmd {
+	c := exec.Command(nome, args...)
+	c.Env = ambiente()
+	return c
+}
+
+func get(url string, timeout time.Duration) (*http.Response, context.CancelFunc, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	if timeout > 0 {
+		ctx, cancel = context.WithTimeout(context.Background(), timeout)
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	resp, err := http.DefaultClient.Do(req)
+	if err == nil && resp.StatusCode != 200 {
+		resp.Body.Close()
+		err = fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	return resp, cancel, nil
+}
+
+func baixarArquivo(url, destino string) bool {
+	var err error
+	for tentativa := range 3 {
+		if tentativa > 0 {
+			time.Sleep(3 * time.Second) // a fresh connection (DNS still warming up) often fails only once
+		}
+		if err = baixarUmaVez(url, destino); err == nil {
+			fmt.Print("\r\033[K")
+			return true
+		}
+	}
+	fmt.Printf("\r\033[K    %s%s%s\n", RD, t("erro_rede", "x", err), R)
+	return false
+}
+
+func baixarUmaVez(url, destino string) error {
+	tmp := destino + ".part"
+	defer os.Remove(tmp)
+	if err := os.MkdirAll(filepath.Dir(destino), 0o755); err != nil {
+		return err
+	}
+	resp, cancel, err := get(url, 0)
+	if err != nil {
+		return err
+	}
+	defer cancel()
+	defer resp.Body.Close()
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	total, feito, buf := resp.ContentLength, int64(0), make([]byte, 256*1024)
+	ultimo := time.Time{}
+	for {
+		n, errL := resp.Body.Read(buf)
+		if n > 0 {
+			if _, err := f.Write(buf[:n]); err != nil {
+				f.Close()
+				return err
+			}
+			feito += int64(n)
+			if time.Since(ultimo) > 100*time.Millisecond { // redraw ~10x a second, not per chunk
+				barra(float64(feito), float64(max(total, 0)), 0, 0)
+				ultimo = time.Now()
+			}
+		}
+		if errL == io.EOF {
+			break
+		}
+		if errL != nil {
+			f.Close()
+			return errL
+		}
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, destino)
+}
+
+func lerJSON(url string, v any) bool {
+	resp, cancel, err := get(url, 20*time.Second)
+	if err != nil {
+		return false
+	}
+	defer cancel()
+	defer resp.Body.Close()
+	return json.NewDecoder(resp.Body).Decode(v) == nil
+}
+
+func releaseGDL() (string, string) {
+	alvo := map[bool]string{true: "gallery-dl.exe", false: "gallery-dl.bin"}[WIN]
+	var rels []struct {
+		Tag    string `json:"tag_name"`
+		Assets []struct {
+			Nome string `json:"name"`
+			URL  string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	lerJSON(API_GDL, &rels)
+	for _, r := range rels {
+		for _, a := range r.Assets {
+			if a.Nome == alvo {
+				return a.URL, r.Tag
+			}
+		}
+	}
+	return GDL_RESERVA, ""
+}
+
+func roda(exe string, args ...string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, exe, args...)
+	return c.Run() == nil
+}
+
+func instalar(prog string) bool {
+	fmt.Printf("  %s%s%s\n", DM, t("baixando", "x", prog), R)
+	exe := exeDe(prog)
+	destino := filepath.Join(BIN, exe)
+	if prog == "ffmpeg" || prog == "deno" || (prog == "yt-dlp" && WIN) {
+		if !WIN {
+			fmt.Printf("    %s%s%s\n", YL, t("sem_win", "x", prog), R)
+			return false
+		}
+		zipTmp := filepath.Join(BIN, prog+"_download.zip")
+		url := map[string]string{"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
+		if !baixarArquivo(url, zipTmp) {
+			return false
+		}
+		fmt.Printf("\r    %s%s%s", DM, t("extraindo"), R)
+		var err error
+		if prog == "yt-dlp" { // a whole folder, swapped in at once
+			novo, pasta := filepath.Join(BIN, "yt-dlp_win.novo"), filepath.Join(BIN, "yt-dlp_win")
+			os.RemoveAll(novo)
+			if err = extrair(zipTmp, novo, nil); err == nil {
+				os.RemoveAll(pasta)
+				err = os.Rename(novo, pasta)
+				os.Remove(filepath.Join(BIN, "yt-dlp.exe")) // the old one-file build
+				destino = filepath.Join(pasta, exe)
+			}
+		} else {
+			err = extrair(zipTmp, BIN, []string{exe, "ffprobe.exe"})
+		}
+		os.Remove(zipTmp)
+		fmt.Print("\r\033[K")
+		if err != nil {
+			fmt.Printf("    %s%s%s\n", RD, t("erro_rede", "x", err), R)
+			return false
+		}
+	} else {
+		url := URL_YTDLP
+		if prog != "yt-dlp" {
+			url, _ = releaseGDL()
+		}
+		if !baixarArquivo(url, destino) {
+			return false
+		}
+		if !WIN {
+			os.Chmod(destino, 0o755)
+		}
+	}
+	if !existe(destino) {
+		fmt.Printf("    %s%s%s\n", RD, t("antivirus", "x", filepath.Base(destino)), R)
+		return false
+	}
+	arg := "--version"
+	if prog == "ffmpeg" {
+		arg = "-version"
+	}
+	if !roda(destino, arg) {
+		fmt.Printf("    %s%s%s\n", RD, t("exe_falhou", "x", prog), R)
+		return false
+	}
+	fmt.Printf("    %s✓%s %s\n", GR, R, t("pronto", "x", prog))
+	return true
+}
+
+// extrair unpacks a zip into dir: everything, or only the files named in so (flattened).
+func extrair(arq, dir string, so []string) error {
+	z, err := zip.OpenReader(arq)
+	if err != nil {
+		return err
+	}
+	defer z.Close()
+	for _, f := range z.File {
+		alvo := filepath.Join(dir, filepath.FromSlash(f.Name))
+		if so != nil {
+			nome := filepath.Base(filepath.FromSlash(f.Name))
+			if f.FileInfo().IsDir() || !contem(so, nome) {
+				continue
+			}
+			alvo = filepath.Join(dir, nome)
+		} else if !strings.HasPrefix(alvo, filepath.Clean(dir)+string(os.PathSeparator)) {
+			continue // zip slip: never write outside dir
+		}
+		if f.FileInfo().IsDir() {
+			os.MkdirAll(alvo, 0o755)
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(alvo), 0o755); err != nil {
+			return err
+		}
+		src, err := f.Open()
+		if err != nil {
+			return err
+		}
+		dst, err := os.Create(alvo)
+		if err == nil {
+			_, err = io.Copy(dst, src)
+			if e := dst.Close(); err == nil {
+				err = e
+			}
+		}
+		src.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func contem(l []string, x string) bool {
+	for _, y := range l {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}
+
+var entrada = bufio.NewReader(os.Stdin)
+
+func perguntar(txt string) string {
+	fmt.Print(txt)
+	l, err := entrada.ReadString('\n')
+	if err != nil { // Ctrl+C or a closed input: never a yes
+		return "\x00"
+	}
+	return strings.ToLower(strings.TrimSpace(l))
+}
+
+// garantir: true when every program exists; offers to install the missing ones.
+func garantir(progs ...string) bool {
+	for _, prog := range progs {
+		if achar(prog) != "" {
+			continue
+		}
+		if !ehTerminal() {
+			fmt.Printf("  %s%s%s\n", RD, t("falta_cli", "x", prog), R)
+			return false
+		}
+		r := perguntar("  " + YL + t("falta", "x", prog) + R)
+		if !contem([]string{"", "s", "y", "sim", "yes"}, r) || !instalar(prog) {
+			return false
+		}
+	}
+	return true
+}
+
+func versaoLocal(prog string) string {
+	exe := achar(prog)
+	if exe == "" {
+		return ""
+	}
+	arg := "--version"
+	if prog == "ffmpeg" {
+		arg = "-version"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, exe, arg)
+	out, _ := c.Output()
+	linha := ""
+	for _, l := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(l) != "" {
+			linha = l
+			break
+		}
+	}
+	pos := map[string]int{"ffmpeg": 2, "deno": 1} // "ffmpeg version N-..." / "deno 2.9.6 (...)"
+	p, ok := pos[prog]
+	if !ok {
+		return strings.TrimSpace(linha)
+	}
+	if partes := strings.Fields(linha); len(partes) > p {
+		return partes[p]
+	}
+	return ""
+}
+
+var reData = regexp.MustCompile(`(20\d{2})-?(\d{2})-?(\d{2})`)
+var reNum = regexp.MustCompile(`\d+`)
+
+func data(txt string) string {
+	if m := reData.FindStringSubmatch(txt); m != nil {
+		return m[1] + "-" + m[2] + "-" + m[3]
+	}
+	return ""
+}
+
+// novaOuIgual: a >= b, comparing the numbers inside the version strings in order.
+func novaOuIgual(a, b string) bool {
+	na, nb := reNum.FindAllString(a, -1), reNum.FindAllString(b, -1)
+	for i := range min(len(na), len(nb)) {
+		if x, y := atoi(na[i]), atoi(nb[i]); x != y {
+			return x > y
+		}
+	}
+	return len(na) >= len(nb)
+}
+
+// estado returns the local version and em_dia / ausente / sem_rede / the newer version.
+func estado(prog string) (string, string) {
+	local := versaoLocal(prog)
+	if local == "" {
+		return "", "ausente"
+	}
+	var rel struct {
+		Tag  string `json:"tag_name"`
+		Nome string `json:"name"`
+		Data string `json:"published_at"`
+	}
+	remoto := ""
+	switch prog {
+	case "yt-dlp":
+		lerJSON(API_YTDLP, &rel)
+		remoto = rel.Tag
+	case "ffmpeg":
+		lerJSON(API_FFMPEG, &rel)
+		local, remoto = data(local), data(ou(rel.Nome, rel.Data))
+	case "deno":
+		lerJSON(API_DENO, &rel)
+		remoto = rel.Tag
+	default:
+		_, remoto = releaseGDL()
+	}
+	local, remoto = strings.TrimPrefix(local, "v"), strings.TrimPrefix(remoto, "v")
+	if remoto == "" || local == "" {
+		return local, "sem_rede"
+	}
+	if novaOuIgual(local, remoto) {
+		return local, "em_dia"
+	}
+	return local, remoto
+}
+
+// ferramentas shows the versions; acao "a" installs/updates what is pending.
+func ferramentas(acao string) {
+	if acao == "" {
+		fmt.Printf("  %s%s%s", DM, t("consultando"), R)
+	}
+	type linha struct{ prog, local, est string }
+	linhas := make([]linha, len(PROGS))
+	feito := make(chan bool)
+	for i, p := range PROGS { // the four version checks at once
+		go func() {
+			l, e := estado(p)
+			linhas[i] = linha{p, l, e}
+			feito <- true
+		}()
+	}
+	for range PROGS {
+		<-feito
+	}
+	fmt.Print("\r\033[K")
+	for _, l := range linhas {
+		var marca string
+		switch l.est {
+		case "em_dia":
+			marca = GR + "✓ " + t("em_dia") + R
+		case "ausente":
+			marca = DM + "○ " + t("ausente") + R
+		case "sem_rede":
+			marca = DM + "? " + t("sem_rede") + R
+		default:
+			marca = YL + "↑ " + t("nova", "x", l.est) + R
+		}
+		fmt.Printf("  %-12s%s%-14s%s%s\n", l.prog, DM, ou(l.local, "—"), R, marca)
+	}
+	if acao == "a" {
+		pend := 0
+		for _, l := range linhas {
+			if l.est != "em_dia" && l.est != "sem_rede" {
+				instalar(l.prog)
+				pend++
+			}
+		}
+		if pend == 0 {
+			fmt.Printf("  %s%s%s\n", DM, t("nada"), R)
+		}
+	}
+}
+
+func remover() {
+	if !existe(BIN) {
+		fmt.Printf("  %s%s%s\n", DM, t("nada"), R)
+		return
+	}
+	var total int64
+	filepath.Walk(BIN, func(_ string, i os.FileInfo, err error) error {
+		if err == nil && !i.IsDir() {
+			total += i.Size()
+		}
+		return nil
+	})
+	r := perguntar("  " + YL + t("remover_q", "x", fmt.Sprintf("%.0f MB", float64(total)/1048576)) + R)
+	if contem([]string{"s", "y", "sim", "yes"}, r) {
+		// only what webd put there: bin\ could be someone else's folder if webd.exe was moved
+		for _, n := range []string{"yt-dlp_win", "yt-dlp_win.novo", "yt-dlp.exe", "yt-dlp", "ffmpeg.exe",
+			"ffprobe.exe", "gallery-dl.exe", "gallery-dl", "deno.exe", "yt-dlp_download.zip",
+			"ffmpeg_download.zip", "deno_download.zip"} {
+			os.RemoveAll(filepath.Join(BIN, n))
+		}
+		os.Remove(BIN) // only if now empty
+		fmt.Printf("  %s✓%s %s\n", GR, R, t("removido"))
+	} else {
+		fmt.Printf("  %s%s%s\n", DM, t("cancelado"), R)
+	}
+}
+
+func barra(feito, total, vel, eta float64) {
+	const larg = 24
+	var txt string
+	if total > 0 {
+		frac := min(feito/total, 1)
+		k := int(larg * frac)
+		txt = fmt.Sprintf("%s%s%s%s%s  %3.0f%%", CY, strings.Repeat("━", k), DM, strings.Repeat("─", larg-k), R, frac*100)
+	} else {
+		txt = DM + strings.Repeat("─", larg) + R + "  " + tam(feito)
+	}
+	if vel > 0 {
+		txt += "  " + DM + tam(vel) + "/s" + R
+	}
+	if eta > 0 {
+		txt += fmt.Sprintf("  %s%d:%02d%s", DM, int(eta)/60, int(eta)%60, R)
+	}
+	fmt.Printf("\r    %s\033[K", txt)
+}
+
+func tam(n float64) string {
+	for _, u := range []string{"B", "KB", "MB", "GB"} {
+		if n < 1024 {
+			if u == "B" {
+				return fmt.Sprintf("%.0f %s", n, u)
+			}
+			return fmt.Sprintf("%.1f %s", n, u)
+		}
+		n /= 1024
+	}
+	return fmt.Sprintf("%.1f TB", n)
+}
