@@ -124,7 +124,7 @@ func TestAjustes(t *testing.T) {
 	}
 	var salvo map[string]any
 	b, _ = os.ReadFile(CONFIG)
-	if json.Unmarshal(b, &salvo) != nil || len(salvo) != 11 || salvo["historico"] != nil {
+	if json.Unmarshal(b, &salvo) != nil || len(salvo) != 12 || salvo["historico"] != nil {
 		t.Fatal(string(b)) // rewritten complete, history moved out
 	}
 	if h := lerHistorico(); len(h) != 1 || h[0] != "https://a.com/1" {
@@ -323,6 +323,14 @@ func TestDuploClique(t *testing.T) {
 		t.Fatal("double click did not download 720p", a.fase)
 	}
 	a = novo()
+	CFG.DuploClique = false
+	clicar(a, 1)
+	clicar(a, 1)
+	if a.fase != "escolha" || a.sel[0] != 1 {
+		t.Fatal("double click turned off must only select", a.fase, a.sel)
+	}
+	CFG.DuploClique = true
+	a = novo()
 	clicar(a, 0)
 	a.tecla("down")
 	clicar(a, 0)
@@ -339,6 +347,64 @@ func TestDuploClique(t *testing.T) {
 	clicar(a, slices.IndexFunc(a.botoes, func(b area) bool { return b.y0 == y }))
 	if a.fase != "baixando" || a.sel[2] != quer {
 		t.Fatal("double click after a scroll", a.fase, a.sel[2], quer)
+	}
+}
+
+// the tools screen deletes one tool, or all, only on the second press, and only webd's files
+func TestFerramentas(t *testing.T) {
+	preparar(t)
+	t.Setenv("PATH", "") // the PC's own tools must not show up
+	criar := func() {
+		os.MkdirAll(BIN, 0o755)
+		for _, n := range []string{exeDe("ffmpeg"), exeDe("ffprobe"), exeDe("deno"), "mine.txt"} {
+			os.WriteFile(filepath.Join(BIN, n), []byte("x"), 0o644)
+		}
+	}
+	tem := func(n string) bool { return existe(filepath.Join(BIN, n)) }
+	criar()
+	a := novoApp()
+	teclar := func(ks ...string) {
+		for _, k := range ks {
+			a.mu.Lock()
+			a.tecla(k)
+			a.quadro(80, 30)
+			a.mu.Unlock()
+		}
+	}
+	teclar("\x10", "up", "\r") // ^p, last row
+	if a.fase != "ferramentas" {
+		t.Fatal("did not open", a.fase)
+	}
+	teclar("x") // yt-dlp: nothing there
+	if a.confirma != "" {
+		t.Fatal("asked to delete a tool that isn't webd's")
+	}
+	teclar("down", "x", "up", "down", "x") // ffmpeg: moving away cancels the question
+	if !tem(exeDe("ffmpeg")) {
+		t.Fatal("deleted without confirming")
+	}
+	teclar("x")
+	if tem(exeDe("ffmpeg")) || tem(exeDe("ffprobe")) || !tem(exeDe("deno")) {
+		t.Fatal("must delete ffmpeg and nothing else")
+	}
+	criar()
+	teclar("\x1b", "\r", "r")
+	if !tem(exeDe("deno")) {
+		t.Fatal("deleted all without confirming")
+	}
+	teclar("r")
+	if tem(exeDe("deno")) || tem(exeDe("ffmpeg")) || !tem("mine.txt") {
+		t.Fatal("must delete every tool and keep other files")
+	}
+	teclar("\x1b", "\x1b", "colar:https://x.com/1", "\r")
+	if a.fase != "input" || a.texto == "" || !strings.Contains(a.aviso, "yt-dlp") {
+		t.Fatal("a missing tool must be reported and the link kept", a.fase, a.aviso)
+	}
+	a.fase, a.instalando = "ferramentas", "deno"
+	criar()
+	teclar("r", "r")
+	if !tem(exeDe("deno")) {
+		t.Fatal("deleted during an install")
 	}
 }
 

@@ -40,7 +40,17 @@ var TXT_TELA = map[string]map[string]string{
 		"pronto": "✓ pronto! ", "onde": "seu arquivo está em:", "prontos": "✓ {ok} de {n} prontos ",
 		"mais": "baixar mais um", "renomear": "mudar nome", "nome_tit": "Nome do arquivo", "na_fila": "na fila",
 		"este": "cancelar este", "todos": "cancelar todos", "ver": "downloads",
-		"videos": "{n} vídeos", "original": "original (sem converter)", "melhor": "melhor",
+		"ferramentas": "ferramentas", "instala": "instalar/atualizar", "atualiza": "atualizar todas",
+		"tira": "desinstalar", "tira_todas": "desinstalar todas", "do_pc": "do PC",
+		"ocupado":    "espere: há download ou instalação em andamento",
+		"confirma":   "apagar {x} ({mb})? aperte {k} de novo para confirmar",
+		"todas":      "todas as ferramentas",
+		"tirou":      "✓ {x}: desinstalado",
+		"nao_e_dele": "o webd não instalou o {x} aqui: nada para apagar",
+		"em_uso":     "não deu para apagar tudo de {x}: feche outro webd aberto e tente de novo",
+		"tudo_dia":   "tudo em dia",
+		"falta_aqui": "falta o {x}: instale em ^p, ferramentas",
+		"videos":     "{n} vídeos", "original": "original (sem converter)", "melhor": "melhor",
 	},
 	"en": {
 		"tagline": "paste. pick. done.",
@@ -58,7 +68,17 @@ var TXT_TELA = map[string]map[string]string{
 		"pronto": "✓ done! ", "onde": "find your file in:", "prontos": "✓ {ok} of {n} done ",
 		"mais": "add another", "renomear": "rename", "nome_tit": "File name", "na_fila": "queued",
 		"este": "cancel this one", "todos": "cancel all", "ver": "downloads",
-		"videos": "{n} videos", "original": "original (no conversion)", "melhor": "best",
+		"ferramentas": "tools", "instala": "install/update", "atualiza": "update all",
+		"tira": "uninstall", "tira_todas": "uninstall all", "do_pc": "from the PC",
+		"ocupado":    "wait: a download or install is running",
+		"confirma":   "delete {x} ({mb})? press {k} again to confirm",
+		"todas":      "every tool",
+		"tirou":      "✓ {x}: uninstalled",
+		"nao_e_dele": "webd didn't install {x} here: nothing to delete",
+		"em_uso":     "couldn't delete all of {x}: close any other webd and try again",
+		"tudo_dia":   "everything is up to date",
+		"falta_aqui": "{x} is missing: install it in ^p, tools",
+		"videos":     "{n} videos", "original": "original (no conversion)", "melhor": "best",
 	},
 }
 
@@ -134,6 +154,8 @@ var AJUSTES = []ajuste{
 	{"tirar_patrocinio", "cortar patrocínio", "cut sponsor segments"},
 	{"legenda_embutida", "legenda embutida no vídeo", "subtitles inside the video"},
 	{"guardar_historico", "guardar histórico de links", "keep link history"},
+	{"duplo_clique", "duplo clique baixa", "double click downloads"},
+	{"ferramentas", "ferramentas (yt-dlp, ffmpeg…)", "tools (yt-dlp, ffmpeg…)"}, // opens its own screen
 }
 
 var PLATAFORMAS = [][2]string{{"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
@@ -328,6 +350,10 @@ type App struct {
 	iniOp                    int    // first option the picker shows
 	cliqueY                  int    // last click on an option, to spot a double click
 	cliqueT                  time.Time
+	ferrs                    []ferramenta
+	selF                     int
+	instalando, passo        string // tool being installed and its latest message
+	confirma                 string // key that, pressed again, deletes
 }
 
 // area: screen cells (1-based, inclusive) that act as a key when clicked.
@@ -745,6 +771,9 @@ func (a *App) apagarInfo() {
 }
 
 func (a *App) valor(k string) string {
+	if k == "ferramentas" {
+		return "›"
+	}
 	v := campo(&CFG, k).Interface()
 	switch x := v.(type) {
 	case bool:
@@ -773,6 +802,10 @@ func (a *App) valor(k string) string {
 }
 
 func (a *App) mudar(k string, passo int) {
+	if k == "ferramentas" {
+		a.abrirFerramentas()
+		return
+	}
 	f := campo(&CFG, k)
 	if k == "pasta" {
 		a.fase, a.texto, a.aviso = "pasta", CFG.Pasta, ""
@@ -792,29 +825,38 @@ func (a *App) mudar(k string, passo int) {
 }
 
 func (a *App) painelAjustes(cols int) []linha {
-	pw := max(40, min(cols-4, 62))
-	iw, tit := pw-6, tx("ajustes")
-	out := []linha{{{"╭─ ", DM}, {tit, BD}, {" " + strings.Repeat("─", pw-5-larg(tit)) + "╮", DM}}}
-	for j, aj := range AJUSTES {
-		sel, val := j == a.selAj, a.valor(aj.chave)
+	var itens [][2]string
+	for _, aj := range AJUSTES {
 		rot := aj.pt
 		if CFG.Lingua != "pt" {
 			rot = aj.en
 		}
+		itens = append(itens, [2]string{rot, a.valor(aj.chave)})
+	}
+	out := caixaLista(tx("ajustes"), itens, a.selAj, cols)
+	arq := CONFIG
+	if casa, _ := os.UserHomeDir(); casa != "" && strings.HasPrefix(arq, casa) {
+		arq = "~" + arq[len(casa):]
+	}
+	return append(out, linha{}, linha{{cortaEsq(tx("salvo_em", "x", arq), cols-4), DM}})
+}
+
+// caixaLista: a titled box of label/value rows with one selected.
+func caixaLista(tit string, itens [][2]string, sel, cols int) []linha {
+	pw := max(40, min(cols-4, 62))
+	iw := pw - 6
+	out := []linha{{{"╭─ ", DM}, {tit, BD}, {" " + strings.Repeat("─", pw-5-larg(tit)) + "╮", DM}}}
+	for j, it := range itens {
+		rot, val := it[0], it[1]
 		marca, estilo, estiloV := "  ", "", DM
-		if sel {
+		if j == sel {
 			marca, estilo, estiloV = "❯ ", BD, ""
 		}
 		esq := corta(marca+rot, iw-larg(val)-2)
 		out = append(out, linha{{"│  ", DM}, {esq, estilo}, {strings.Repeat(" ", max(0, iw-larg(esq)-larg(val))), ""},
 			{val, estiloV}, {"  │", DM}})
 	}
-	out = append(out, linha{{"╰" + strings.Repeat("─", pw-2) + "╯", DM}})
-	arq := CONFIG
-	if casa, _ := os.UserHomeDir(); casa != "" && strings.HasPrefix(arq, casa) {
-		arq = "~" + arq[len(casa):]
-	}
-	return append(out, linha{}, linha{{cortaEsq(tx("salvo_em", "x", arq), cols-4), DM}})
+	return append(out, linha{{"╰" + strings.Repeat("─", pw-2) + "╯", DM}})
 }
 
 func (a *App) voltar(manter bool) {
@@ -846,6 +888,16 @@ func (a *App) enviar() {
 			a.aviso = tx("nao_link")
 		}
 		return
+	}
+	if a.instalando != "" { // the tool may be half replaced
+		a.aviso = tx("ocupado")
+		return
+	}
+	for _, p := range []string{"yt-dlp", "ffmpeg"} {
+		if achar(p) == "" {
+			a.aviso = tx("falta_aqui", "x", p)
+			return
+		}
 	}
 	a.urls = urls
 	a.gen++
@@ -881,7 +933,7 @@ func (a *App) tecla(k string) bool {
 		}
 		if op, ok := strings.CutPrefix(k, "op:"); ok {
 			// same screen row, not same option: the first click may scroll the list
-			if y == a.cliqueY && time.Since(a.cliqueT) < 500*time.Millisecond {
+			if CFG.DuploClique && y == a.cliqueY && time.Since(a.cliqueT) < 500*time.Millisecond {
 				k = "\r"
 			} else {
 				if n, _ := strconv.Atoi(op); a.fase == "escolha" && n < len(a.opcoes()) {
@@ -913,6 +965,8 @@ func (a *App) tecla(k string) bool {
 			carregarConfig() // hand edits made meanwhile count too
 			a.voltar(false)
 		}
+	case "ferramentas":
+		a.teclaFerramentas(k)
 	case "input", "pasta", "nome":
 		hist := lerHistorico()
 		switch {
@@ -1087,6 +1141,9 @@ func (a *App) atalhos() []atalho {
 		return append(h, atalho{"^p", tx("ajustes")}, atalho{"^l", tx("idioma")}, atalho{"^c", tx("sair")})
 	case "ajustes":
 		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
+	case "ferramentas":
+		return []atalho{{"↑↓", tx("escolher")}, {"↵", tx("instala")}, {"a", tx("atualiza")}, {"x", tx("tira")},
+			{"r", tx("tira_todas")}, {"esc", tx("voltar")}}
 	case "pasta", "nome":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
 	case "probe":
@@ -1213,6 +1270,8 @@ func (a *App) quadro(cols, rows int) []linha {
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
 	case "ajustes":
 		linhas = append(linhas, a.painelAjustes(cols)...)
+	case "ferramentas":
+		linhas = append(linhas, a.painelFerramentas(cols, gira)...)
 	case "escolha":
 		linhas = append(linhas, a.painelEscolha(cols, rows)...)
 	case "baixando":

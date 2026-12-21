@@ -27,7 +27,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - **What it deletes:** only what it created: the `.part` files of a cancelled download, the
   original after a conversion, `.json3` captions after they become text, its temp files.
   `webd uninstall` removes only the tools it downloaded into `bin`.
-- **Registry (Windows):** only the user's PATH variable. No admin.
+- **Registry (Windows):** writes only the user's PATH variable; reads the machine's PATH to warn about
+  a stray quote. No admin.
 - **Uninstall** deletes the webd folder only if it contains webd itself, so an unrelated folder
   that happens to be called `webd` is never deleted.
 - **Network:** GitHub (tools) and the sites of the links you paste. No telemetry.
@@ -39,6 +40,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `tela_ferramentas.go`: the tools screen. `instalar` writes its messages to `SAIDA`, which the screen
+  swaps to show them in the tool's row; `DELE` lists the only files each uninstall may delete.
 - Each link is a `tarefa` with its own goroutine; `JUNTOS` run at once. Half-written files stay in
   `cache/parcial/<hash>`, so canceling one download never touches another's.
 - Keys: `golang.org/x/term` puts the console in raw mode with VT input (arrows arrive as
@@ -55,6 +58,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `go test -tags rede -run TestTelaReal -v`: the full-screen UI with scripted keys and real
   downloads (ogg, `link wma`, gallery, cancel, error, settings, language, quit mid-download), ~30 s.
   `WEBD_PRINTS=<dir>` also saves the styled frames used for the README screenshots.
+- `go test -tags rede -run TestFerramentasReal -v`: installs and uninstalls a real tool in a scratch folder.
 - `go test -tags console -run TestConsole -v` (Windows): runs the real `webd.exe` in a console,
   types with real key events, reads the screen and closes the window mid-download, ~12 s.
 - `.github/workflows/linux.yml`: install, use and uninstall on clean Debian and Arch.

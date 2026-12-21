@@ -40,13 +40,14 @@ type Config struct {
 	TirarPatrocinio     bool   `json:"tirar_patrocinio"`
 	LegendaEmbutida     bool   `json:"legenda_embutida"`
 	GuardarHistorico    bool   `json:"guardar_historico"`
+	DuploClique         bool   `json:"duplo_clique"`
 }
 
 func padrao() Config {
 	casa, _ := os.UserHomeDir()
 	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
-		GuardarHistorico: true}
+		GuardarHistorico: true, DuploClique: true}
 }
 
 var CFG = Config{Lingua: "en"} // filled by carregarConfig()

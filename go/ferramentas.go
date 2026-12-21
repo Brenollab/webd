@@ -46,6 +46,18 @@ const (
 // deno solves YouTube's JavaScript challenges: only used when the fast path is refused
 var PROGS = []string{"yt-dlp", "ffmpeg", "gallery-dl", "deno"}
 
+// SAIDA receives the install messages; the tools screen swaps it to show them in its own rows.
+var SAIDA io.Writer = os.Stdout
+
+// DELE: everything webd itself puts in bin for each tool. Only these are ever deleted:
+// bin could be someone else's folder if webd.exe was moved.
+var DELE = map[string][]string{
+	"yt-dlp":     {"yt-dlp_win", "yt-dlp_win.novo", "yt-dlp.exe", "yt-dlp", "yt-dlp_download.zip"},
+	"ffmpeg":     {"ffmpeg.exe", "ffmpeg", "ffprobe.exe", "ffprobe", "ffmpeg_download.zip", "ffmpeg_download.tar.xz", "tar.tmp"},
+	"gallery-dl": {"gallery-dl.exe", "gallery-dl"},
+	"deno":       {"deno.exe", "deno", "deno_download.zip"},
+}
+
 func exeDe(prog string) string {
 	if WIN {
 		return prog + ".exe"
@@ -108,15 +120,15 @@ func baixarArquivo(url, destino, sha string) bool {
 			time.Sleep(3 * time.Second) // a fresh connection (DNS still warming up) often fails only once
 		}
 		if err = baixarUmaVez(url, destino, sha); err == nil {
-			fmt.Print("\r\033[K")
+			fmt.Fprint(SAIDA, "\r\033[K")
 			return true
 		}
 		if err == errHash {
-			fmt.Printf("\r\033[K    %s%s%s\n", RD, t("hash_errado", "x", path.Base(url)), R)
+			fmt.Fprintf(SAIDA, "\r\033[K    %s%s%s\n", RD, t("hash_errado", "x", path.Base(url)), R)
 			return false
 		}
 	}
-	fmt.Printf("\r\033[K    %s%s%s\n", RD, t("erro_rede", "x", err), R)
+	fmt.Fprintf(SAIDA, "\r\033[K    %s%s%s\n", RD, t("erro_rede", "x", err), R)
 	return false
 }
 
@@ -224,20 +236,21 @@ func roda(exe string, args ...string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, exe, args...)
+	prepararFilho(c) // away from webd's console: the full-screen UI may be on it
 	return c.Run() == nil
 }
 
 func instalar(prog string) bool {
-	fmt.Printf("  %s%s%s\n", DM, t("baixando", "x", prog), R)
+	fmt.Fprintf(SAIDA, "  %s%s%s\n", DM, t("baixando", "x", prog), R)
 	if !WIN && runtime.GOARCH != "amd64" {
-		fmt.Printf("    %s%s%s\n", YL, t("sem_win", "x", prog), R)
+		fmt.Fprintf(SAIDA, "    %s%s%s\n", YL, t("sem_win", "x", prog), R)
 		return false
 	}
 	exe := exeDe(prog)
 	destino := filepath.Join(BIN, exe)
 	url, sha := asset(prog)
 	if sha == "" { // shortcut: unchecked when the API is down or rate-limited; refuse instead if that matters
-		fmt.Printf("    %s%s%s\n", YL, t("sem_hash", "x", prog), R)
+		fmt.Fprintf(SAIDA, "    %s%s%s\n", YL, t("sem_hash", "x", prog), R)
 	}
 	if prog == "gallery-dl" || (prog == "yt-dlp" && !WIN) { // one file, ready to run
 		if !baixarArquivo(url, destino, sha) {
@@ -248,7 +261,7 @@ func instalar(prog string) bool {
 		if !baixarArquivo(url, arq, sha) {
 			return false
 		}
-		fmt.Printf("\r    %s%s%s", DM, t("extraindo"), R)
+		fmt.Fprintf(SAIDA, "\r    %s%s%s", DM, t("extraindo"), R)
 		var err error
 		switch {
 		case prog == "yt-dlp": // a whole folder, swapped in at once
@@ -266,9 +279,9 @@ func instalar(prog string) bool {
 			err = extrair(arq, BIN, []string{exe, exeDe("ffprobe")})
 		}
 		os.Remove(arq)
-		fmt.Print("\r\033[K")
+		fmt.Fprint(SAIDA, "\r\033[K")
 		if err != nil {
-			fmt.Printf("    %s%s%s\n", RD, t("erro_rede", "x", err), R)
+			fmt.Fprintf(SAIDA, "    %s%s%s\n", RD, t("erro_rede", "x", err), R)
 			return false
 		}
 	}
@@ -280,7 +293,7 @@ func instalar(prog string) bool {
 		}
 	}
 	if !existe(destino) {
-		fmt.Printf("    %s%s%s\n", RD, t("antivirus", "x", filepath.Base(destino)), R)
+		fmt.Fprintf(SAIDA, "    %s%s%s\n", RD, t("antivirus", "x", filepath.Base(destino)), R)
 		return false
 	}
 	arg := "--version"
@@ -288,10 +301,10 @@ func instalar(prog string) bool {
 		arg = "-version"
 	}
 	if !roda(destino, arg) {
-		fmt.Printf("    %s%s%s\n", RD, t("exe_falhou", "x", prog), R)
+		fmt.Fprintf(SAIDA, "    %s%s%s\n", RD, t("exe_falhou", "x", prog), R)
 		return false
 	}
-	fmt.Printf("    %s✓%s %s\n", GR, R, t("pronto", "x", prog))
+	fmt.Fprintf(SAIDA, "    %s✓%s %s\n", GR, R, t("pronto", "x", prog))
 	return true
 }
 
@@ -415,6 +428,7 @@ func versaoLocal(prog string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c := exec.CommandContext(ctx, exe, arg)
+	prepararFilho(c)
 	out, _ := c.Output()
 	linha := ""
 	for _, l := range strings.Split(string(out), "\n") {
@@ -537,27 +551,45 @@ func ferramentas(acao string) {
 	}
 }
 
+// peso: bytes webd's copy of prog takes in bin.
+func peso(prog string) (total int64) {
+	for _, n := range DELE[prog] {
+		filepath.Walk(filepath.Join(BIN, n), func(_ string, i os.FileInfo, err error) error {
+			if err == nil && !i.IsDir() {
+				total += i.Size()
+			}
+			return nil
+		})
+	}
+	return total
+}
+
+func apagarFerramenta(prog string) (err error) {
+	for _, n := range DELE[prog] {
+		for _, p := range []string{n, n + ".part"} {
+			if e := os.RemoveAll(filepath.Join(BIN, p)); e != nil {
+				err = e
+			}
+		}
+	}
+	os.Remove(BIN) // only if now empty
+	return err
+}
+
 func remover() {
 	if !existe(BIN) {
 		fmt.Printf("  %s%s%s\n", DM, t("nada"), R)
 		return
 	}
 	var total int64
-	filepath.Walk(BIN, func(_ string, i os.FileInfo, err error) error {
-		if err == nil && !i.IsDir() {
-			total += i.Size()
-		}
-		return nil
-	})
+	for _, p := range PROGS {
+		total += peso(p)
+	}
 	r := perguntar("  " + YL + t("remover_q", "x", fmt.Sprintf("%.0f MB", float64(total)/1048576)) + R)
 	if contem([]string{"s", "y", "sim", "yes"}, r) {
-		// only what webd put there: bin\ could be someone else's folder if webd.exe was moved
-		for _, n := range []string{"yt-dlp_win", "yt-dlp_win.novo", "yt-dlp.exe", "yt-dlp", "ffmpeg.exe",
-			"ffmpeg", "ffprobe.exe", "ffprobe", "gallery-dl.exe", "gallery-dl", "deno.exe", "deno",
-			"yt-dlp_download.zip", "ffmpeg_download.zip", "ffmpeg_download.tar.xz", "deno_download.zip", "tar.tmp"} {
-			os.RemoveAll(filepath.Join(BIN, n))
+		for _, p := range PROGS {
+			apagarFerramenta(p)
 		}
-		os.Remove(BIN) // only if now empty
 		fmt.Printf("  %s✓%s %s\n", GR, R, t("removido"))
 	} else {
 		fmt.Printf("  %s%s%s\n", DM, t("cancelado"), R)
@@ -580,7 +612,7 @@ func barra(feito, total, vel, eta float64) {
 	if eta > 0 {
 		txt += fmt.Sprintf("  %s%d:%02d%s", DM, int(eta)/60, int(eta)%60, R)
 	}
-	fmt.Printf("\r    %s\033[K", txt)
+	fmt.Fprintf(SAIDA, "\r    %s\033[K", txt)
 }
 
 func tam(n float64) string {

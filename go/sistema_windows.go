@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -153,6 +154,21 @@ func areaTransf() string {
 // simples: the classic console font (Consolas) lacks some glyphs; Windows Terminal has them.
 func simples() bool { return os.Getenv("WT_SESSION") == "" }
 
+// aspaSolta returns the PATH entry with an unmatched quote: cmd finds nothing in the folders after it.
+func aspaSolta(path string) string {
+	ruim := ""
+	for _, p := range strings.Split(path, ";") {
+		if strings.Count(p, `"`)%2 == 1 {
+			if ruim == "" {
+				ruim = p
+			} else {
+				ruim = "" // closed here
+			}
+		}
+	}
+	return ruim
+}
+
 // porNoPath adds (or with tirar, removes) webd's folder to the user PATH.
 func porNoPath(tirar bool) {
 	alvo := ROOT
@@ -171,6 +187,16 @@ func porNoPath(tirar bool) {
 			partes = append(partes, p)
 		}
 	}
+	maquina := ""
+	if m, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`, registry.QUERY_VALUE); err == nil {
+		maquina, _, _ = m.GetStringValue("Path")
+		m.Close()
+	}
+	avisar := func(ate string) {
+		if ruim := aspaSolta(maquina + ";" + ate); ruim != "" {
+			println2(YL + t("path_aspa", "x", ruim) + R)
+		}
+	}
 	mesmo := func(p string) bool { return strings.EqualFold(strings.TrimRight(p, `\`), alvo) }
 	tem := false
 	for _, p := range partes {
@@ -181,6 +207,7 @@ func porNoPath(tirar bool) {
 			println2(DM + t("nada") + R)
 		} else {
 			println2(DM + t("path_ja") + R)
+			avisar(strings.Join(partes[:slices.IndexFunc(partes, mesmo)+1], ";"))
 		}
 		return
 	}
@@ -211,5 +238,6 @@ func porNoPath(tirar bool) {
 		println2(GR + "✓" + R + " " + t("path_fora"))
 	} else {
 		println2(GR + "✓" + R + " " + t("path_ok"))
+		avisar(novo)
 	}
 }

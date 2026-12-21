@@ -48,6 +48,8 @@ var TXT = map[string]map[string]string{
 		"path_ok":     "pronto: abra um terminal novo e digite  webd",
 		"path_ja":     "já está no PATH",
 		"path_fora":   "tirado do PATH",
+		"path_aspa": "atenção: há uma aspa sobrando no PATH do Windows, em  {x}  e o cmd ignora tudo depois dela. " +
+			"Abra \"Editar as variáveis de ambiente do sistema\", edite o Path e apague a aspa.",
 		"path_nix":    "Adicione {x} ao PATH no seu shell.",
 		"cancelado":   "cancelado",
 		"sem_legenda": "o vídeo não tem legenda",
@@ -95,6 +97,8 @@ var TXT = map[string]map[string]string{
 		"path_ok":     "done: open a new terminal and type  webd",
 		"path_ja":     "already on PATH",
 		"path_fora":   "removed from PATH",
+		"path_aspa": "warning: the Windows PATH has a stray quote in  {x}  and cmd ignores everything after it. " +
+			"Open \"Edit the system environment variables\", edit Path and delete the quote.",
 		"path_nix":    "Add {x} to PATH in your shell.",
 		"cancelado":   "canceled",
 		"sem_legenda": "the video has no captions",

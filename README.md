@@ -51,7 +51,7 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 `webd` on its own opens the screen above. Click the buttons or use the keys: `^p` settings,
 `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
-On the format list, a click selects and a double click downloads; `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
+On the format list, a click selects and a double click downloads (can be turned off in the settings); `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
 While something downloads, press Enter to add another link: up to three run at once.
 
 ```
@@ -76,13 +76,18 @@ webd update | uninstall
 Words combine (`4k av1 60fps`, `mp3 320k +thumb`, `transcript txt 720`), and a typo gets a
 suggestion (`mp33` → `mp3`). Portuguese words work too.
 
-![settings](docs/ajustes.png)
+| settings | tools |
+|---|---|
+| ![settings](docs/ajustes.png) | ![tools](docs/ferramentas.png) |
 
 Settings (`^p`) live in a plain `config.json` you can also edit by hand. An invalid value falls
-back to the default.
+back to the default. The last row opens the tools screen: install, update or uninstall each tool,
+or all of them at once, and keep just webd.
 
 ## Good to know
 
+- **`webd` works in PowerShell but not in cmd?** The Windows PATH probably has a stray `"`: cmd ignores
+  every folder after it. Run `webd path` in PowerShell and it names the broken entry.
 - **DRM services don't work** (Netflix, Spotify, Prime Video): the content is encrypted.
 - If `yt-dlp.exe` vanishes right after download, Windows Defender removed it (a known false
   positive). Add the `bin` folder to its exclusions.

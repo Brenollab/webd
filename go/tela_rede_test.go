@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,11 @@ func TestTelaReal(t *testing.T) {
 		{fase("ajustes"), []string{"down", "down", "right"}, "10b-ajustes-mkv"}, // default video → mkv
 		{fase("ajustes"), []string{"left", "up", "up", "\r"}, "10c-pasta"},
 		{fase("pasta"), []string{"\x1b"}, ""},
+		{fase("ajustes"), []string{"up", "\r"}, ""}, // last row: the tools screen
+		{func(a *App) bool {
+			return a.fase == "ferramentas" && !slices.ContainsFunc(a.ferrs, func(f ferramenta) bool { return f.est == "" })
+		}, []string{"down"}, "10d-ferramentas"},
+		{fase("ferramentas"), []string{"\x1b"}, ""},
 		{fase("ajustes"), []string{"\x1b", "\x0c"}, "11-portugues"},
 		{fase("input"), com([]string{"\x0c"}, letras(GRANDE+" 4k mkv\r")), ""},
 		{fase("baixando"), []string{"\x1b"}, "12-esc-cancelou"}, // esc: on purpose, not logged
@@ -251,5 +257,40 @@ func TestVarios(t *testing.T) {
 	t.Logf("tag %s", tag)
 	if !strings.Contains(string(tag), "Meu: v") {
 		t.Fatalf("title tag %q", tag)
+	}
+}
+
+// installs, finds up to date and uninstalls a real tool from the tools screen, in a scratch bin
+func TestFerramentasReal(t *testing.T) {
+	preparar(t)
+	t.Setenv("PATH", "")
+	a := novoApp()
+	i := slices.Index(PROGS, "gallery-dl")
+	passos := []passo{
+		{func(a *App) bool { return a.fase == "input" }, []string{"\x10", "up", "\r", "down", "down"}, ""},
+		{func(a *App) bool { return a.ferrs[i].est == "ausente" }, []string{"\r"}, ""},
+		{func(a *App) bool { return strings.HasSuffix(a.passo, "%") }, []string{"x"}, ""}, // refused while installing
+		{func(a *App) bool { return a.instalando == "" && a.ferrs[i].est == "em_dia" }, []string{"x", "x"}, ""},
+		{func(a *App) bool { return a.ferrs[i].est == "ausente" }, []string{"\x03"}, ""},
+	}
+	inicio := time.Now()
+	loopTela(a, func(espera time.Duration) ([]string, bool) {
+		time.Sleep(espera)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if time.Since(inicio) > 90*time.Second {
+			t.Fatalf("stuck, %d steps left: %+v %q %q", len(passos), a.ferrs, a.passo, a.aviso)
+		}
+		if !passos[0].quando(a) {
+			return nil, true
+		}
+		p := passos[0]
+		if passos = passos[1:]; len(passos) == 1 {
+			t.Logf("%+v", a.ferrs[i])
+		}
+		return p.teclas, true
+	}, false)
+	if existe(BIN) {
+		t.Fatal("bin left behind")
 	}
 }
