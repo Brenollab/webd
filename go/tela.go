@@ -452,7 +452,9 @@ func (a *App) sondar() {
 			}
 			a.proc = c.Process
 			a.mu.Unlock()
+			registrar(c.Process)
 			ok = c.Wait() == nil
+			soltar(c.Process)
 			out, errS = so.Bytes(), se.String()
 			a.mu.Lock()
 			if a.proc == c.Process {

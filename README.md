@@ -1,8 +1,8 @@
 # webd
 
-Baixador de vídeo, áudio, texto e imagem para o terminal, em Go. Um `webd.exe` de
-8 MB, sem Python e sem admin: ele mesmo baixa as ferramentas de que precisa
-(`yt-dlp`, `ffmpeg`, `gallery-dl`, `deno`).
+Baixador de vídeo, áudio, texto e imagem para o terminal, em Go. Um executável de
+8 MB, sem Python e sem admin, para **Windows** e **Linux (Arch e Debian/Ubuntu)**: ele
+mesmo baixa as ferramentas de que precisa (`yt-dlp`, `ffmpeg`, `gallery-dl`, `deno`).
 
 ```
                     █ █ █ █▀▀ █▀▄ █▀▄
@@ -36,7 +36,7 @@ Não precisa de nada instalado antes (nem Python).
 **Instalar com uma linha** (PowerShell, sem admin), como o `npm install -g` do yoinks:
 
 ```powershell
-irm https://raw.githubusercontent.com/Brenollab/download-WEB/main/instalar.ps1 | iex
+irm https://raw.githubusercontent.com/Brenollab/webd/main/instalar.ps1 | iex
 ```
 
 Cria a pasta `Downloads\webd` e põe **tudo** nela: o `webd.exe`, as ferramentas
@@ -53,9 +53,6 @@ baixou (vídeos, músicas) continua em `Downloads`:
 powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\webd\instalar.ps1" -Remover
 ```
 
-> A linha acima só funciona com o repositório público. Com ele privado, baixe o
-> projeto e rode `powershell -ExecutionPolicy Bypass -File instalar.ps1` na pasta.
-
 Sem instalar: dois cliques em `go\webd.exe` abre a tela de colar link. Na primeira
 vez ele pergunta se pode baixar as ferramentas para `bin\`, ao lado dele.
 Para desfazer só as ferramentas: `webd remover`.
@@ -63,6 +60,24 @@ Para desfazer só as ferramentas: `webd remover`.
 > Se o `yt-dlp.exe` sumir logo depois de baixar, é o Windows Defender apagando
 > por engano (falso positivo conhecido). Adicione a pasta `bin` às exclusões e
 > baixe de novo. O programa avisa isso na hora.
+
+### Linux (Arch e Debian/Ubuntu, 64 bits)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Brenollab/webd/main/instalar.sh | sh
+```
+
+Mesma ideia do Windows: tudo em `~/Downloads/webd`, um link `~/.local/bin/webd` e,
+se essa pasta não estiver no PATH, uma linha marcada no `.bashrc`/`.zshrc`. Sem sudo;
+só pede para instalar `curl`, `tar` ou `xz` pelo `pacman`/`apt` se faltar algum. Para
+colar da área de transferência na tela, tenha `wl-clipboard` (Wayland) ou `xclip`.
+Outras distros e ARM não são suportadas.
+
+Desinstalar (apaga `~/Downloads/webd`, o link e a linha do PATH; o que você baixou fica):
+
+```sh
+sh ~/Downloads/webd/instalar.sh --remover
+```
 
 ---
 
@@ -164,9 +179,11 @@ criptografado e o `yt-dlp` não quebra DRM.
 ## Estrutura
 
 ```
-instalar.ps1      instalador de uma linha (e -Remover para desinstalar)
+instalar.ps1      instalador do Windows (e -Remover para desinstalar)
+instalar.sh       instalador do Linux (e --remover)
 go/
   webd.exe        o programa pronto (Windows, 64 bits)
+  webd-linux      o programa pronto (Linux, 64 bits)
   main.go         comandos do cmd
   formatos.go     palavras de formato → linha do yt-dlp
   baixar.go       downloads, conversão, transcrição, sites
@@ -187,6 +204,7 @@ Para compilar: instale o Go (1.24+) e rode, na pasta `go`:
 
 ```powershell
 go build -trimpath -ldflags "-s -w" -o webd.exe .
+$env:CGO_ENABLED=0; $env:GOOS="linux"; go build -trimpath -ldflags "-s -w" -o webd-linux .
 ```
 
 ---

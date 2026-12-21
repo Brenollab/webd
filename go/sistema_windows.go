@@ -92,6 +92,8 @@ func modoCru(ligar bool) {
 	}
 }
 
+func prepararFilho(*exec.Cmd) {} // the job object already ties children to webd
+
 // matarArvore: the whole tree, since yt-dlp also starts ffmpeg.
 func matarArvore(p *os.Process) {
 	c := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(p.Pid))

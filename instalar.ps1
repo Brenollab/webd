@@ -1,5 +1,5 @@
 # webd installer for Windows. No Python, no admin: webd is one exe.
-#   One line, from the internet:  irm https://raw.githubusercontent.com/Brenollab/download-WEB/main/instalar.ps1 | iex
+#   One line, from the internet:  irm https://raw.githubusercontent.com/Brenollab/webd/main/instalar.ps1 | iex
 #   From a downloaded copy:       powershell -ExecutionPolicy Bypass -File instalar.ps1
 #   Uninstall:                    powershell -ExecutionPolicy Bypass -File "<Downloads>\webd\instalar.ps1" -Remover
 # Everything lives in one folder, Downloads\webd: webd.exe, its tools (yt-dlp, ffmpeg, gallery-dl,
@@ -16,7 +16,7 @@ function Pasta-Downloads {
 }
 $destino = Join-Path (Pasta-Downloads) 'webd'
 $exe = Join-Path $destino 'webd.exe'
-$zip = 'https://github.com/Brenollab/download-WEB/archive/refs/heads/main.zip'
+$zip = 'https://github.com/Brenollab/webd/archive/refs/heads/main.zip'
 
 if ($Remover) {
     if (-not (Test-Path $destino)) { Write-Host '  webd nao esta instalado.'; exit 0 }

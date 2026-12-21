@@ -3,20 +3,51 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
+	"time"
 
 	"golang.org/x/term"
 )
 
-func pastaDownloads(casa string) string { return filepath.Join(casa, "Downloads") }
-func prenderFilhos()                    {}
-func ligarCores()                       {}
-func simples() bool                     { return false }
-func areaTransf() string                { return "" }
+func prenderFilhos() {}
+func ligarCores()    {}
+func simples() bool  { return false }
+
+// pastaDownloads: the desktop's Downloads folder (it has another name in other languages).
+func pastaDownloads(casa string) string {
+	if out, err := exec.Command("xdg-user-dir", "DOWNLOAD").Output(); err == nil {
+		if p := strings.TrimSpace(string(out)); p != "" && p != casa {
+			return p
+		}
+	}
+	return filepath.Join(casa, "Downloads")
+}
+
+// areaTransf: the clipboard through whatever tool the desktop has (Wayland or X11), or "".
+func areaTransf() string {
+	for _, c := range [][]string{{"wl-paste", "--no-newline"}, {"xclip", "-o", "-selection", "clipboard"}, {"xsel", "-ob"}} {
+		if _, err := exec.LookPath(c[0]); err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		out, err := exec.CommandContext(ctx, c[0], c[1:]...).Output()
+		cancel()
+		if err == nil {
+			return strings.TrimSpace(string(out))
+		}
+	}
+	return ""
+}
+
+// prepararFilho: each child in a process group of its own, so cancel also ends the ffmpeg
+// that yt-dlp started; webd ends them all when it closes (matarTodos).
+func prepararFilho(c *exec.Cmd) { c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 func ehTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
@@ -57,7 +88,10 @@ func pastaProibida(p string) bool {
 	return false
 }
 
-func matarArvore(p *os.Process) { p.Kill() }
+func matarArvore(p *os.Process) {
+	syscall.Kill(-p.Pid, syscall.SIGKILL) // the whole group
+	p.Kill()
+}
 
 func abrir(alvo string) {
 	prog := "xdg-open"
@@ -70,4 +104,34 @@ func abrir(alvo string) {
 func abrirPasta(_, pasta string) { abrir(pasta) }
 func abrirArquivo(arq string)    { abrir(arq) }
 
-func porNoPath(bool) { println2(t("path_nix", "x", ROOT)) }
+// porNoPath links ~/.local/bin/webd to this webd (with tirar, removes that link if it is ours).
+func porNoPath(tirar bool) {
+	casa, _ := os.UserHomeDir()
+	link := filepath.Join(casa, ".local", "bin", "webd")
+	exe := filepath.Join(ROOT, "webd")
+	atual, _ := os.Readlink(link)
+	if tirar {
+		if atual != exe {
+			println2(DM + t("nada") + R)
+			return
+		}
+		os.Remove(link)
+		println2(GR + "✓" + R + " " + t("path_fora"))
+		return
+	}
+	if atual == exe {
+		println2(DM + t("path_ja") + R)
+		return
+	}
+	if _, err := os.Lstat(link); err == nil && atual == "" {
+		println2(t("path_nix", "x", ROOT)) // a real file of someone else's: leave it alone
+		return
+	}
+	os.MkdirAll(filepath.Dir(link), 0o755)
+	os.Remove(link)
+	if err := os.Symlink(exe, link); err != nil {
+		println2(t("path_nix", "x", ROOT))
+		return
+	}
+	println2(GR + "✓" + R + " " + t("path_ok"))
+}

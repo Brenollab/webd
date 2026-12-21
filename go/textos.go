@@ -32,7 +32,7 @@ var TXT = map[string]map[string]string{
 		"exe_falhou":  "{x} baixou mas não rodou. Tente de novo.",
 		"antivirus": "O {x} sumiu logo após baixar: quase sempre é o Windows Defender " +
 			"apagando por engano. Adicione a pasta bin às exclusões e baixe de novo.",
-		"sem_win":     "No Linux/Mac instale o {x} pelo gerenciador de pacotes.",
+		"sem_win":     "Aqui o webd não baixa o {x}: instale pelo gerenciador de pacotes.",
 		"erro_rede":   "falha no download: {x}",
 		"consultando": "consultando versões…",
 		"em_dia":      "em dia",
@@ -77,7 +77,7 @@ var TXT = map[string]map[string]string{
 		"exe_falhou":  "{x} downloaded but did not run. Try again.",
 		"antivirus": "{x} vanished right after download: almost always Windows Defender " +
 			"deleting it by mistake. Add the bin folder to exclusions and retry.",
-		"sem_win":     "On Linux/Mac install {x} with your package manager.",
+		"sem_win":     "webd cannot download {x} here: install it with your package manager.",
 		"erro_rede":   "download failed: {x}",
 		"consultando": "checking versions…",
 		"em_dia":      "up to date",

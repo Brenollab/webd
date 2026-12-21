@@ -157,6 +157,7 @@ func main() {
 	go func() {
 		s := <-sinais
 		fechando.Store(true)
+		matarTodos()
 		modoCru(false)
 		fmt.Print("\033[?25h\033[?2004l")
 		motivo := t("log_fechou")
@@ -171,6 +172,7 @@ func main() {
 	}()
 
 	cod := principal(os.Args[1:])
+	matarTodos()
 	if arq := salvarLog(t("log_fechou")); arq != "" {
 		fmt.Printf("  %s%s%s\n", DM, t("log_salvo", "x", arq), R)
 	}

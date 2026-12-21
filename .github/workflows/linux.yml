@@ -1,0 +1,56 @@
+# Real Linux check on every push: unit tests, then install, use and uninstall webd on a clean
+# Debian and a clean Arch, the two families instalar.sh supports.
+name: linux
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+      - run: cd go && go vet . && go test -count=1 .
+
+  instalar:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["debian:stable", "archlinux:latest"]
+    container: ${{ matrix.distro }}
+    steps:
+      - name: bare system plus curl and git (the installer asks for tar/xz itself)
+        run: |
+          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq curl ca-certificates git xz-utils >/dev/null
+          else pacman -Sy --noconfirm --needed curl git xz >/dev/null; fi
+      - uses: actions/checkout@v4
+      - name: install from this checkout
+        run: sh instalar.sh
+      - name: use it from a fresh shell
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          webd --version
+          webd ferramentas
+          webd https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg mp3 -o /tmp/dl
+          webd https://commons.wikimedia.org/wiki/File:Example.jpg galeria -o /tmp/dl
+          find /tmp/dl -type f
+          test -n "$(find /tmp/dl -name '*.mp3')"
+          test -n "$(find /tmp/dl -name '*.jpg')"
+          ls -la "$HOME/Downloads/webd" "$HOME/Downloads/webd/bin"
+          test ! -e "$HOME/.cache/yt-dlp" && test ! -e "$HOME/.config/gallery-dl"
+          ! grep -lsx -e yt-dlp -e ffmpeg -e gallery-dl /proc/[0-9]*/comm  # nothing left running
+      - name: uninstall leaves nothing behind
+        run: |
+          cp "$HOME/Downloads/webd/instalar.sh" /tmp/instalar.sh
+          sh "$HOME/Downloads/webd/instalar.sh" --remover
+          test ! -e "$HOME/Downloads/webd" && test ! -e "$HOME/.local/bin/webd"
+          ! grep -s "webd: ~/.local/bin" "$HOME/.bashrc" "$HOME/.zshrc"
+          test -n "$(find /tmp/dl -name '*.mp3')"  # what was downloaded stays
+          # a folder that only happens to be called webd is never deleted
+          mkdir -p "$HOME/Downloads/webd" && echo meu > "$HOME/Downloads/webd/meu.txt"
+          ! sh /tmp/instalar.sh --remover
+          test -f "$HOME/Downloads/webd/meu.txt"

@@ -15,6 +15,33 @@ import (
 	"time"
 )
 
+// The children running now, so webd can end them when it closes (on Windows the job does it).
+var (
+	travaFilhos sync.Mutex
+	filhos      = map[*os.Process]bool{}
+)
+
+func registrar(p *os.Process) { travaFilhos.Lock(); filhos[p] = true; travaFilhos.Unlock() }
+func soltar(p *os.Process)    { travaFilhos.Lock(); delete(filhos, p); travaFilhos.Unlock() }
+
+func matarTodos() {
+	travaFilhos.Lock()
+	defer travaFilhos.Unlock()
+	for p := range filhos {
+		matarArvore(p)
+		delete(filhos, p)
+	}
+}
+
+func rodarFilho(c *exec.Cmd) error {
+	if err := c.Start(); err != nil {
+		return err
+	}
+	registrar(c.Process)
+	defer soltar(c.Process)
+	return c.Wait()
+}
+
 // evento: how a download talks to the full-screen UI (proc, titulo, progresso, convertendo, galeria).
 type evento func(ev string, dado any)
 
@@ -48,6 +75,7 @@ func iniciar(c *exec.Cmd, cb evento) (*bufio.Scanner, error) {
 		pr.Close()
 		return nil, err
 	}
+	registrar(c.Process)
 	if cb != nil {
 		cb("proc", c.Process)
 	}
@@ -102,6 +130,7 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento) resultado {
 		}
 	}
 	r.ok = c.Wait() == nil
+	soltar(c.Process)
 	if cb != nil {
 		cb("fim", c.Process)
 	}
@@ -158,6 +187,7 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 		}
 	}
 	ok := c.Wait() == nil
+	soltar(c.Process)
 	if cb != nil {
 		cb("fim", c.Process)
 	}
@@ -250,7 +280,7 @@ func converter(arq, ext string, tentativas [][]string, abr string, quieto bool) 
 			args = append(args, "-b:a", abr)
 		}
 		c := comando(achar("ffmpeg"), append(append([]string{"-y", "-v", "error", "-i", arq}, args...), dst)...)
-		if c.Run() == nil {
+		if rodarFilho(c) == nil {
 			os.Remove(arq)
 			return dst
 		}

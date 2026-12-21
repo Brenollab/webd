@@ -19,18 +19,24 @@ import (
 
 var WIN = runtime.GOOS == "windows"
 
-// Windows: the unpacked yt-dlp build starts ~0.9 s faster than yt-dlp.exe, which unzips itself every run
-var URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/" +
-	map[bool]string{true: "yt-dlp_win.zip", false: "yt-dlp"}[WIN]
+// Windows: the unpacked yt-dlp build starts ~0.9 s faster than yt-dlp.exe, which unzips itself
+// every run. Linux (x86_64): standalone builds that need no Python or system packages.
+var (
+	URL_YTDLP = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/" +
+		map[bool]string{true: "yt-dlp_win.zip", false: "yt-dlp_linux"}[WIN]
+	URL_DENO = "https://github.com/denoland/deno/releases/latest/download/" +
+		map[bool]string{true: "deno-x86_64-pc-windows-msvc.zip", false: "deno-x86_64-unknown-linux-gnu.zip"}[WIN]
+	URL_FFMPEG = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/" +
+		map[bool]string{true: "ffmpeg-master-latest-win64-gpl.zip", false: "ffmpeg-master-latest-linux64-gpl.tar.xz"}[WIN]
+	GDL_RESERVA = "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/" +
+		map[bool]string{true: "gallery-dl.exe", false: "gallery-dl.bin"}[WIN]
+)
 
 const (
-	URL_DENO    = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip"
-	API_DENO    = "https://api.github.com/repos/denoland/deno/releases/latest"
-	URL_FFMPEG  = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
-	API_YTDLP   = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
-	API_FFMPEG  = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
-	API_GDL     = "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30"
-	GDL_RESERVA = "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe"
+	API_DENO   = "https://api.github.com/repos/denoland/deno/releases/latest"
+	API_YTDLP  = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+	API_FFMPEG = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
+	API_GDL    = "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30"
 )
 
 // deno solves YouTube's JavaScript challenges: only used when the fast path is refused
@@ -65,6 +71,7 @@ func ambiente() []string {
 func comando(nome string, args ...string) *exec.Cmd {
 	c := exec.Command(nome, args...)
 	c.Env = ambiente()
+	prepararFilho(c)
 	return c
 }
 
@@ -186,48 +193,55 @@ func roda(exe string, args ...string) bool {
 
 func instalar(prog string) bool {
 	fmt.Printf("  %s%s%s\n", DM, t("baixando", "x", prog), R)
+	if !WIN && runtime.GOARCH != "amd64" {
+		fmt.Printf("    %s%s%s\n", YL, t("sem_win", "x", prog), R)
+		return false
+	}
 	exe := exeDe(prog)
 	destino := filepath.Join(BIN, exe)
-	if prog == "ffmpeg" || prog == "deno" || (prog == "yt-dlp" && WIN) {
-		if !WIN {
-			fmt.Printf("    %s%s%s\n", YL, t("sem_win", "x", prog), R)
-			return false
-		}
-		zipTmp := filepath.Join(BIN, prog+"_download.zip")
-		url := map[string]string{"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
-		if !baixarArquivo(url, zipTmp) {
-			return false
-		}
-		fmt.Printf("\r    %s%s%s", DM, t("extraindo"), R)
-		var err error
-		if prog == "yt-dlp" { // a whole folder, swapped in at once
-			novo, pasta := filepath.Join(BIN, "yt-dlp_win.novo"), filepath.Join(BIN, "yt-dlp_win")
-			os.RemoveAll(novo)
-			if err = extrair(zipTmp, novo, nil); err == nil {
-				os.RemoveAll(pasta)
-				err = os.Rename(novo, pasta)
-				os.Remove(filepath.Join(BIN, "yt-dlp.exe")) // the old one-file build
-				destino = filepath.Join(pasta, exe)
-			}
-		} else {
-			err = extrair(zipTmp, BIN, []string{exe, "ffprobe.exe"})
-		}
-		os.Remove(zipTmp)
-		fmt.Print("\r\033[K")
-		if err != nil {
-			fmt.Printf("    %s%s%s\n", RD, t("erro_rede", "x", err), R)
-			return false
-		}
-	} else {
+	if prog == "gallery-dl" || (prog == "yt-dlp" && !WIN) { // one file, ready to run
 		url := URL_YTDLP
-		if prog != "yt-dlp" {
+		if prog == "gallery-dl" {
 			url, _ = releaseGDL()
 		}
 		if !baixarArquivo(url, destino) {
 			return false
 		}
-		if !WIN {
-			os.Chmod(destino, 0o755)
+	} else { // an archive: yt-dlp (Windows), ffmpeg, deno
+		url := map[string]string{"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
+		arq := filepath.Join(BIN, prog+"_download"+map[bool]string{true: ".tar.xz", false: ".zip"}[strings.HasSuffix(url, ".tar.xz")])
+		if !baixarArquivo(url, arq) {
+			return false
+		}
+		fmt.Printf("\r    %s%s%s", DM, t("extraindo"), R)
+		var err error
+		switch {
+		case prog == "yt-dlp": // a whole folder, swapped in at once
+			novo, pasta := filepath.Join(BIN, "yt-dlp_win.novo"), filepath.Join(BIN, "yt-dlp_win")
+			os.RemoveAll(novo)
+			if err = extrair(arq, novo, nil); err == nil {
+				os.RemoveAll(pasta)
+				err = os.Rename(novo, pasta)
+				os.Remove(filepath.Join(BIN, "yt-dlp.exe")) // the old one-file build
+				destino = filepath.Join(pasta, exe)
+			}
+		case strings.HasSuffix(arq, ".tar.xz"):
+			err = extrairTar(arq, []string{exe, "ffprobe"})
+		default:
+			err = extrair(arq, BIN, []string{exe, exeDe("ffprobe")})
+		}
+		os.Remove(arq)
+		fmt.Print("\r\033[K")
+		if err != nil {
+			fmt.Printf("    %s%s%s\n", RD, t("erro_rede", "x", err), R)
+			return false
+		}
+	}
+	if !WIN {
+		for _, n := range []string{destino, filepath.Join(BIN, "ffprobe")} {
+			if existe(n) {
+				os.Chmod(n, 0o755)
+			}
 		}
 	}
 	if !existe(destino) {
@@ -288,6 +302,32 @@ func extrair(arq, dir string, so []string) error {
 		}
 	}
 	return nil
+}
+
+// extrairTar: Linux's ffmpeg comes as .tar.xz; the system tar unpacks it into a temporary
+// folder inside bin, and only the files named in so are kept.
+func extrairTar(arq string, so []string) error {
+	tmp := filepath.Join(BIN, "tar.tmp")
+	os.RemoveAll(tmp)
+	defer os.RemoveAll(tmp)
+	if err := os.MkdirAll(tmp, 0o755); err != nil {
+		return err
+	}
+	if out, err := exec.Command("tar", "-xJf", arq, "-C", tmp).CombinedOutput(); err != nil {
+		return fmt.Errorf("tar: %s", strings.TrimSpace(string(out)))
+	}
+	achados := 0
+	err := filepath.Walk(tmp, func(p string, i os.FileInfo, err error) error {
+		if err == nil && !i.IsDir() && contem(so, i.Name()) {
+			achados++
+			return os.Rename(p, filepath.Join(BIN, i.Name()))
+		}
+		return err
+	})
+	if err == nil && achados == 0 {
+		err = fmt.Errorf("%v not in %s", so, filepath.Base(arq))
+	}
+	return err
 }
 
 func contem(l []string, x string) bool {
@@ -478,8 +518,8 @@ func remover() {
 	if contem([]string{"s", "y", "sim", "yes"}, r) {
 		// only what webd put there: bin\ could be someone else's folder if webd.exe was moved
 		for _, n := range []string{"yt-dlp_win", "yt-dlp_win.novo", "yt-dlp.exe", "yt-dlp", "ffmpeg.exe",
-			"ffprobe.exe", "gallery-dl.exe", "gallery-dl", "deno.exe", "yt-dlp_download.zip",
-			"ffmpeg_download.zip", "deno_download.zip"} {
+			"ffmpeg", "ffprobe.exe", "ffprobe", "gallery-dl.exe", "gallery-dl", "deno.exe", "deno",
+			"yt-dlp_download.zip", "ffmpeg_download.zip", "ffmpeg_download.tar.xz", "deno_download.zip", "tar.tmp"} {
 			os.RemoveAll(filepath.Join(BIN, n))
 		}
 		os.Remove(BIN) // only if now empty
