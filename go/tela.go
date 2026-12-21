@@ -299,6 +299,13 @@ type App struct {
 	infoArq, clip, ultimo    string
 	inicio, t0               time.Time
 	atrasos                  [3][]float64
+	botoes                   []area // where the clickable buttons were drawn last
+}
+
+// area: screen cells (1-based, inclusive) that act as a key when clicked.
+type area struct {
+	y0, y1, x0, x1 int
+	k              string
 }
 
 func novoApp() *App {
@@ -771,6 +778,19 @@ func (a *App) enviar() {
 func (a *App) tecla(k string) bool {
 	if k == "\x03" {
 		return false
+	}
+	if xy, ok := strings.CutPrefix(k, "clique:"); ok {
+		var x, y int
+		fmt.Sscanf(xy, "%d:%d", &x, &y)
+		k = ""
+		for _, b := range a.botoes {
+			if y >= b.y0 && y <= b.y1 && x >= b.x0 && x <= b.x1 {
+				k = b.k
+			}
+		}
+		if k == "" {
+			return true
+		}
 	}
 	switch f := a.fase; f {
 	case "ajustes":
@@ -1246,6 +1266,12 @@ func (a *App) desenhar() {
 	cols, rows := tl.cols, tl.rows
 	linhas := a.quadro(cols, rows)
 	topo := max(0, (rows-len(linhas))/2)
+	// button label -> extra columns around it that also count (the frame of "download another")
+	alvos := map[string]int{"  " + tx("botao") + "  ": 0, tx("outro"): 4}
+	if a.fase != "input" && a.fase != "pronto" {
+		alvos = nil
+	}
+	a.botoes = a.botoes[:0]
 	var sb strings.Builder
 	for r := range rows {
 		var l linha
@@ -1253,6 +1279,13 @@ func (a *App) desenhar() {
 			l = linhas[i]
 		}
 		pad := max(0, (cols-larg(plano(l)))/2)
+		x := pad + 1
+		for _, s := range l {
+			if folga, ok := alvos[s.t]; ok { // the box around it spans the rows above and below
+				a.botoes = append(a.botoes, area{r, r + 2, x - folga, x + larg(s.t) - 1 + folga, "\r"})
+			}
+			x += larg(s.t)
+		}
 		fmt.Fprintf(&sb, "\033[%d;1H\033[2K%s%s", r+1, strings.Repeat(" ", pad), pinta(l))
 	}
 	q := simplificar(sb.String())
@@ -1275,6 +1308,24 @@ func separar(s string) (ks []string, resto string) {
 			}
 			ks = append(ks, "colar:"+s[6:fim])
 			s = s[fim+6:]
+			continue
+		}
+		if strings.HasPrefix(s, "\x1b[<") { // SGR mouse: ESC[<button;x;y M (press) or m (release)
+			fim := strings.IndexAny(s, "Mm")
+			if fim < 0 {
+				return ks, s
+			}
+			var b, x, y int
+			fmt.Sscanf(s[3:fim], "%d;%d;%d", &b, &x, &y)
+			switch {
+			case s[fim] == 'M' && b == 0:
+				ks = append(ks, fmt.Sprintf("clique:%d:%d", x, y))
+			case b == 64: // the wheel keeps scrolling lists, as it did before mouse mode
+				ks = append(ks, "up")
+			case b == 65:
+				ks = append(ks, "down")
+			}
+			s = s[fim+1:]
 			continue
 		}
 		if s[0] == 0x1b && len(s) > 1 && (s[1] == '[' || s[1] == 'O') {
@@ -1327,11 +1378,11 @@ func lerTeclas() chan []string {
 
 func entrar() {
 	modoCru(true)
-	os.Stdout.WriteString("\033[?1049h\033[?25l\033[?2004h")
+	os.Stdout.WriteString("\033[?1049h\033[?25l\033[?2004h\033[?1000h\033[?1006h") // + mouse clicks (SGR)
 }
 
 func sairTela() {
-	os.Stdout.WriteString("\033[?2004l\033[?25h\033[?1049l")
+	os.Stdout.WriteString("\033[?1006l\033[?1000l\033[?2004l\033[?25h\033[?1049l")
 	modoCru(false)
 }
 

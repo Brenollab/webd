@@ -48,7 +48,8 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 
 ## Use
 
-`webd` on its own opens the screen above: `^p` settings, `^l` language, `↑` history.
+`webd` on its own opens the screen above. Click the buttons or use the keys: `^p` settings,
+`^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
 ```
 webd LINK                     best video (mp4)

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -175,6 +176,13 @@ func TestTeclas(t *testing.T) {
 	if ks, resto = separar("x\x1b[20"); !slices.Equal(ks, []string{"x"}) || resto != "\x1b[20" {
 		t.Fatalf("%q %q", ks, resto)
 	}
+	ks, _ = separar("\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<65;1;1M\x1b[<2;3;3M")
+	if !slices.Equal(ks, []string{"clique:10:5", "down"}) {
+		t.Fatalf("mouse %q", ks)
+	}
+	if ks, resto = separar("\x1b[<0;1"); len(ks) != 0 || resto != "\x1b[<0;1" {
+		t.Fatalf("%q %q", ks, resto)
+	}
 	if !adulto("Pornhub") || !adulto("xsexy") || adulto("Essex") || adulto("YouTube") {
 		t.Fatal("adulto")
 	}
@@ -250,5 +258,29 @@ func TestHash(t *testing.T) {
 	os.Remove(arq)
 	if baixarArquivo(srv.URL+"/x.exe", arq, strings.Repeat("0", 64)) || existe(arq) || existe(arq+".part") {
 		t.Fatal("mismatching file kept")
+	}
+}
+
+// clicking a drawn button acts like enter; a click elsewhere does nothing
+func TestClique(t *testing.T) {
+	preparar(t)
+	a := novoApp()
+	a.desenhar()
+	if len(a.botoes) != 1 {
+		t.Fatal("input: download button not found", a.botoes)
+	}
+	a.fase, a.res = "pronto", resTela{ok: 1, n: 1, arq: "x.mp3"}
+	a.desenhar()
+	if len(a.botoes) != 1 {
+		t.Fatal("pronto: button not found", a.botoes)
+	}
+	b := a.botoes[0]
+	a.tecla("clique:1:1")
+	if a.fase != "pronto" {
+		t.Fatal("click outside acted")
+	}
+	a.tecla(fmt.Sprintf("clique:%d:%d", b.x0, b.y1))
+	if a.fase != "input" {
+		t.Fatal("click on the button did nothing", a.fase)
 	}
 }

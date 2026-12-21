@@ -86,6 +86,13 @@ var estadoTerm *term.State
 func modoCru(ligar bool) {
 	if ligar {
 		estadoTerm, _ = term.MakeRaw(int(os.Stdin.Fd()))
+		// the classic console keeps clicks for its own text selection (quick edit) unless told
+		// otherwise; Restore puts the user's mode back
+		var m uint32
+		h := windows.Handle(os.Stdin.Fd())
+		if windows.GetConsoleMode(h, &m) == nil {
+			windows.SetConsoleMode(h, m&^windows.ENABLE_QUICK_EDIT_MODE|windows.ENABLE_EXTENDED_FLAGS|windows.ENABLE_MOUSE_INPUT)
+		}
 	} else if estadoTerm != nil {
 		term.Restore(int(os.Stdin.Fd()), estadoTerm)
 		estadoTerm = nil
