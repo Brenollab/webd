@@ -1335,23 +1335,19 @@ func (a *App) atalhos() []atalho {
 	return append(h, atalho{"esc", tx("voltar")})
 }
 
-// caixa: rounded input frame, title on the border; the button is a rounded cell glued to its right.
+// caixa: rounded input frame, title on the border; the button is a rounded box right next to it.
 func caixa(titulo string, conteudo linha, largura int, botao string, apagado bool) []linha {
-	cauda := max(0, largura-5-larg(titulo))
-	fim, bw, cor, est := [3]string{"╮", "│", "╯"}, larg(botao)+4, DM, DM
+	topo := linha{{"╭─ ", DM}, {titulo, ""}, {" " + strings.Repeat("─", max(0, largura-5-larg(titulo))) + "╮", DM}}
+	meio := append(append(linha{{"│ ", DM}, {"❯ ", ""}}, conteudo...), seg{" │", DM})
+	base := linha{{"╰" + strings.Repeat("─", largura-2) + "╯", DM}}
 	if botao != "" {
-		fim = [3]string{"┬", "│", "┴"}
-		if !apagado { // the button's own corners: a white ┬ would stick out into the dim frame
-			fim, cor, est = [3]string{"╭", "│", "╰"}, "", BD
+		cor, est, borda := "", BD, strings.Repeat("─", larg(botao)+4)
+		if apagado {
+			cor, est = DM, DM
 		}
-	}
-	topo := linha{{"╭─ ", DM}, {titulo, ""}, {" " + strings.Repeat("─", cauda), DM}, {fim[0], cor}}
-	meio := append(append(linha{{"│ ", DM}, {"❯ ", ""}}, conteudo...), seg{" ", DM}, seg{fim[1], cor})
-	base := linha{{"╰" + strings.Repeat("─", largura-2), DM}, {fim[2], cor}}
-	if botao != "" {
-		topo = append(topo, seg{strings.Repeat("─", bw) + "╮", cor})
-		meio = append(meio, seg{"  " + botao + "  ", est}, seg{"│", cor})
-		base = append(base, seg{strings.Repeat("─", bw) + "╯", cor})
+		topo = append(topo, seg{"╭" + borda + "╮", cor})
+		meio = append(meio, seg{"│", cor}, seg{"  " + botao + "  ", est}, seg{"│", cor})
+		base = append(base, seg{"╰" + borda + "╯", cor})
 	}
 	return []linha{topo, meio, base}
 }
@@ -1407,7 +1403,7 @@ func (a *App) quadro(cols, rows int) []linha {
 	}
 	linhas = append(linhas, linha{}, linha{{tx("tagline"), ""}}, linha{{SITES, DM}}, linha{})
 
-	bw := max(14, min(64, cols-14))
+	bw := max(14, min(64, cols-15))
 	switch f := a.fase; f {
 	case "input", "pasta", "nome":
 		tit, ph, botao := tx("cole"), "https://youtube.com/watch?v=…", tx("botao")
