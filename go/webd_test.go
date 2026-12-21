@@ -408,6 +408,41 @@ func TestFerramentas(t *testing.T) {
 	}
 }
 
+// the logo builds up, stays solid, and a wave crosses it now and then without ever hiding it all
+func TestLogo(t *testing.T) {
+	a := novoApp()
+	contar := func(dt float64) (cheios, total int) {
+		for r := range LOGO {
+			for c := range []rune(LOGO[r]) {
+				total++
+				if nivelLogo(dt, r, c, a.atrasos[r][c]) == 3 {
+					cheios++
+				}
+			}
+		}
+		return
+	}
+	if n, _ := contar(0); n != 0 {
+		t.Fatal("starts solid")
+	}
+	for _, ciclo := range []float64{1, 5, 9, 4001} {
+		menor := 1000
+		for i := range 40 {
+			n, total := contar(ciclo + float64(i)/10)
+			menor = min(menor, n)
+			if n != total && (i < 20 || i > 38) {
+				t.Fatalf("not solid in the pause: cycle %v +%d", ciclo, i)
+			}
+			if n < total/4 {
+				t.Fatalf("logo almost gone: %d of %d", n, total)
+			}
+		}
+		if _, total := contar(ciclo); menor > total*3/4 {
+			t.Fatal("no wave", menor)
+		}
+	}
+}
+
 // streams without a size used to show only the audio's size on every resolution
 func TestTamanhos(t *testing.T) {
 	preparar(t)

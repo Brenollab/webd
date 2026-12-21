@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -342,7 +343,9 @@ type App struct {
 	fimT                     sync.WaitGroup
 	umaTr                    sync.Mutex // transcripts convert every caption file in the folder: one at a time
 	res                      resTela
-	infoArq, clip, ultimo    string
+	infoArq, clip            string
+	ultimo                   []string // rows on screen now
+	ultCols                  int
 	nome                     string // title typed by the user
 	t0                       time.Time
 	atrasos                  [3][]float64
@@ -1182,18 +1185,17 @@ func (a *App) atalhos() []atalho {
 // caixa: rounded input frame, title on the border; the button is a rounded cell glued to its right.
 func caixa(titulo string, conteudo linha, largura int, botao string, apagado bool) []linha {
 	cauda := max(0, largura-5-larg(titulo))
-	fim := [3]string{"╮", "│", "╯"}
+	fim, bw, cor, est := [3]string{"╮", "│", "╯"}, larg(botao)+4, DM, DM
 	if botao != "" {
 		fim = [3]string{"┬", "│", "┴"}
-	}
-	topo := linha{{"╭─ ", DM}, {titulo, ""}, {" " + strings.Repeat("─", cauda) + fim[0], DM}}
-	meio := append(append(linha{{"│ ", DM}, {"❯ ", ""}}, conteudo...), seg{" " + fim[1], DM})
-	base := linha{{"╰" + strings.Repeat("─", largura-2) + fim[2], DM}}
-	if botao != "" {
-		bw, cor, est := larg(botao)+4, "", BD
-		if apagado {
-			cor, est = DM, DM
+		if !apagado { // the divider is the button's left edge: same color as the rest of it
+			cor, est = "", BD
 		}
+	}
+	topo := linha{{"╭─ ", DM}, {titulo, ""}, {" " + strings.Repeat("─", cauda), DM}, {fim[0], cor}}
+	meio := append(append(linha{{"│ ", DM}, {"❯ ", ""}}, conteudo...), seg{" ", DM}, seg{fim[1], cor})
+	base := linha{{"╰" + strings.Repeat("─", largura-2), DM}, {fim[2], cor}}
+	if botao != "" {
 		topo = append(topo, seg{strings.Repeat("─", bw) + "╮", cor})
 		meio = append(meio, seg{"  " + botao + "  ", est}, seg{"│", cor})
 		base = append(base, seg{strings.Repeat("─", bw) + "╯", cor})
@@ -1214,26 +1216,35 @@ func (a *App) campo(n int, placeholder string) linha {
 	return linha{{txt, ""}, {" ", INV}, {strings.Repeat(" ", max(0, n-1-larg(txt))), ""}}
 }
 
+// nivelLogo: how solid a logo glyph is dt seconds after start, 0 (gone) to 3. Each one flickers
+// in at a random moment; then, every 4 s, a diagonal wave dissolves the logo and rebuilds it.
+func nivelLogo(dt float64, r, c int, atraso float64) int {
+	if dt < 1 {
+		return max(0, min(3, int(math.Floor((dt-atraso)*10))+1))
+	}
+	d := math.Mod(dt-1, 4) - 2 - float64(c)*0.05 - float64(r)*0.06 - atraso*0.35
+	if passo := int(math.Floor(d / 0.08)); passo >= 0 && passo < 5 {
+		return []int{2, 1, 0, 1, 2}[passo]
+	}
+	return 3
+}
+
 func (a *App) quadro(cols, rows int) []linha {
 	agora := time.Now()
 	gira := string([]rune(GIRA)[int(agora.UnixMilli()/125)%4])
 	var linhas []linha
-	// logo: each glyph flickers in ░ → ▒ → solid on start
 	dt := agora.Sub(a.t0).Seconds()
 	for r, lin := range LOGO {
 		var l linha
 		for c, ch := range []rune(lin) {
-			d := dt - a.atrasos[r][c]
-			switch {
-			case ch == ' ':
+			switch n := nivelLogo(dt, r, c, a.atrasos[r][c]); {
+			case ch == ' ' || n == 0:
 				l = append(l, seg{" ", ""})
-			case d > 0.2:
+			case n == 3:
 				l = append(l, seg{string(ch), BD})
-			case d < 0:
-				l = append(l, seg{" ", ""})
 			case ch == '▀' || ch == '▄':
 				l = append(l, seg{string(ch), DM})
-			case d > 0.1:
+			case n == 2:
 				l = append(l, seg{"▒", DM})
 			default:
 				l = append(l, seg{"░", DM})
@@ -1546,6 +1557,9 @@ func (a *App) desenhar() {
 	}
 	a.botoes = a.botoes[:0]
 	op := a.iniOp
+	if len(a.ultimo) != rows || a.ultCols != cols { // resized: the terminal moved things around
+		a.ultimo, a.ultCols = make([]string, rows), cols
+	}
 	var sb strings.Builder
 	for r := range rows {
 		var l linha
@@ -1564,12 +1578,14 @@ func (a *App) desenhar() {
 			}
 			x += larg(s.t)
 		}
-		fmt.Fprintf(&sb, "\033[%d;1H\033[2K%s%s", r+1, strings.Repeat(" ", pad), pinta(l))
+		s := simplificar(fmt.Sprintf("\033[%d;1H\033[2K%s%s", r+1, strings.Repeat(" ", pad), pinta(l)))
+		if s != a.ultimo[r] { // only the rows that changed, or the logo would redraw everything
+			sb.WriteString(s)
+			a.ultimo[r] = s
+		}
 	}
-	q := simplificar(sb.String())
-	if q != a.ultimo {
-		os.Stdout.WriteString(q)
-		a.ultimo = q
+	if sb.Len() > 0 {
+		os.Stdout.WriteString(sb.String())
 	}
 }
 

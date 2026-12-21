@@ -112,6 +112,7 @@ func TestTelaReal(t *testing.T) {
 			t.Fatalf("travou em %s (%d passos faltando): %s %s", a.fase, len(passos), a.erro, a.aviso)
 		}
 		if pendente != "" { // frame after the previous keys were handled
+			a.t0 = time.Now().Add(-time.Second) // solid logo in the screenshots
 			var ls []string
 			var cor [][][2]string // styled frame, for README screenshots (WEBD_PRINTS=dir)
 			for _, l := range a.quadro(100, 40) {

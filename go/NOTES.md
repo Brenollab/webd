@@ -38,7 +38,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `formatos.go`: format words become a `Spec` (`montar`), and the `Spec` becomes the
   yt-dlp command line (`cmdYtdlp`).
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
-  touch. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
+  touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
 - `tela_ferramentas.go`: the tools screen. `instalar` writes its messages to `SAIDA`, which the screen
   swaps to show them in the tool's row; `DELE` lists the only files each uninstall may delete.
