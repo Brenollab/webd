@@ -4,7 +4,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 
 ## Why Go
 
-- **One file, no runtime.** The installer copies an 8 MB executable and that's it. Tested on a
+- **One file, no runtime.** One 8 MB executable, and it is its own installer. Tested on a
   clean Windows (Windows Sandbox) and on clean Debian and Arch (GitHub Actions).
 - **Starts fast:** ~0.19 s vs ~0.6 s for the Python version (`webd --version`).
 - Download speed is the same: the work is still done by `yt-dlp`, `ffmpeg` and `gallery-dl`.
@@ -27,10 +27,10 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - **What it deletes:** only what it created: the `.part` files of a cancelled download, the
   original after a conversion, `.json3` captions after they become text, its temp files.
   `webd uninstall` removes only the tools it downloaded into `bin`.
-- **Registry (Windows):** writes only the user's PATH variable; reads the machine's PATH to warn about
+- **Registry (Windows):** writes only the user's PATH variable and webd's entry in the Apps list; reads the machine's PATH to warn about
   a stray quote. No admin.
-- **Uninstall** deletes the webd folder only if it contains webd itself, so an unrelated folder
-  that happens to be called `webd` is never deleted.
+- **Uninstall** (Windows) deletes only the folder the setup registered in the Apps list, after asking.
+  On Linux, `install.sh` deletes the folder only if it contains webd itself and isn't a git clone.
 - **Network:** GitHub (tools) and the sites of the links you paste. No telemetry.
 
 ## How it works
@@ -40,6 +40,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `setup_windows.go`: the release's `webd-setup.exe` is `webd.exe` under another name. With "setup" in
+  its name (or run as `webd setup`) it copies itself, downloads the tools, sets PATH and registers the app.
 - `tela_ferramentas.go`: the tools screen. `instalar` writes its messages to `SAIDA`, which the screen
   swaps to show them in the tool's row; `DELE` lists the only files each uninstall may delete.
 - Each link is a `tarefa` with its own goroutine; `JUNTOS` run at once. Half-written files stay in

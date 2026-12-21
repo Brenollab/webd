@@ -134,6 +134,8 @@ func principal(args []string) int {
 		sites(strings.Join(f, " "), contem(args, "--todos"))
 	case cmd == "path":
 		porNoPath(contem(args, "--tirar"))
+	case cmd == "setup" && contem(args, "--remove"):
+		return removerApp()
 	default:
 		return cli(args)
 	}
@@ -145,7 +147,13 @@ func main() {
 	if r, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = r
 	}
-	definirRaiz(filepath.Dir(exe))
+	raiz, args := filepath.Dir(exe), os.Args[1:]
+	setup := ehSetup(exe, args)
+	if setup { // settings and tools go to the install folder, not next to the downloaded setup
+		raiz = pastaApp()
+		os.MkdirAll(raiz, 0o755)
+	}
+	definirRaiz(raiz)
 	carregarConfig()
 	ligarCores()
 	prenderFilhos()
@@ -171,7 +179,15 @@ func main() {
 		os.Exit(130)
 	}()
 
-	cod := principal(os.Args[1:])
+	var cod int
+	if setup {
+		cod = instalarApp()
+		if len(args) == 0 { // opened with a double click: keep the window up
+			perguntar("\n  " + t("enter_fecha"))
+		}
+	} else {
+		cod = principal(args)
+	}
 	matarTodos()
 	if arq := salvarLog(t("log_fechou")); arq != "" {
 		fmt.Printf("  %s%s%s\n", DM, t("log_salvo", "x", arq), R)

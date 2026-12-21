@@ -104,6 +104,12 @@ func abrir(alvo string) {
 func abrirPasta(_, pasta string) { abrir(pasta) }
 func abrirArquivo(arq string)    { abrir(arq) }
 
+// Setup is Windows only: install.sh does it on Linux.
+func ehSetup(string, []string) bool { return false }
+func pastaApp() string              { return ROOT }
+func instalarApp() int              { return 1 }
+func removerApp() int               { return 1 }
+
 // porNoPath links ~/.local/bin/webd to this webd (with tirar, removes that link if it is ours).
 func porNoPath(tirar bool) {
 	casa, _ := os.UserHomeDir()

@@ -1,5 +1,9 @@
 # webd
 
+> **Windows:** open [webd-setup.exe](https://github.com/Brenollab/webd/releases/latest/download/webd-setup.exe) once. It installs
+> everything in `C:\Users\<you>\AppData\Local\Programs\webd`. webd has no icon or window of its own: open
+> **cmd** and type `webd`.
+
 **A lightweight video, audio, subtitle and image downloader for the terminal, written in Go.**
 One 8 MB executable: no Python, no Node, no admin. Paste a link, pick a format, done.
 Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portuguese.
@@ -21,28 +25,31 @@ Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portugues
 
 ## Install
 
-**Windows** (PowerShell, no admin):
+**Windows:** download [webd-setup.exe](https://github.com/Brenollab/webd/releases/latest/download/webd-setup.exe)
+and open it (no admin). It installs webd and its tools (yt-dlp, ffmpeg, gallery-dl, deno; about 500 MB)
+in `%LOCALAPPDATA%\Programs\webd`. Then open a **new** cmd or PowerShell and type `webd`.
+
+The exe isn't signed, so Windows SmartScreen may warn about it. The release page shows its SHA-256.
+
+The same thing in one line, from PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/Brenollab/webd/main/install.ps1 | iex
 ```
 
-**Linux** (Arch, Debian, Ubuntu and derivatives, x86_64, no sudo):
+**Linux** (Arch, Debian, Ubuntu and derivatives, x86_64, no sudo), in `~/Downloads/webd`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Brenollab/webd/main/install.sh | sh
 ```
 
-Everything goes into one folder, `Downloads/webd`: the program, its tools, settings, history and
-caches. Open a **new** terminal and type `webd`. Closing the window stops everything webd started.
+Everything stays in that one folder: the program, its tools, settings, history and caches. Closing
+the window stops everything webd started.
 
-To update webd, run the same install command again: tools, settings and history are kept.
+**Update:** run the installer again. Tools, settings and history are kept.
 
-Uninstall removes that folder and the PATH entry. Your downloads stay in `Downloads`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\webd\install.ps1" -Uninstall
-```
+**Uninstall** removes that folder and the PATH entry; your downloads stay. On Windows: Settings › Apps ›
+webd › Uninstall. On Linux:
 
 ```sh
 sh ~/Downloads/webd/install.sh --uninstall
