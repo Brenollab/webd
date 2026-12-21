@@ -1341,8 +1341,8 @@ func caixa(titulo string, conteudo linha, largura int, botao string, apagado boo
 	fim, bw, cor, est := [3]string{"╮", "│", "╯"}, larg(botao)+4, DM, DM
 	if botao != "" {
 		fim = [3]string{"┬", "│", "┴"}
-		if !apagado { // the divider is the button's left edge: same color as the rest of it
-			cor, est = "", BD
+		if !apagado { // the button's own corners: a white ┬ would stick out into the dim frame
+			fim, cor, est = [3]string{"╭", "│", "╰"}, "", BD
 		}
 	}
 	topo := linha{{"╭─ ", DM}, {titulo, ""}, {" " + strings.Repeat("─", cauda), DM}, {fim[0], cor}}
