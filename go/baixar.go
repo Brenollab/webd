@@ -42,7 +42,7 @@ func rodarFilho(c *exec.Cmd) error {
 	return c.Wait()
 }
 
-// evento: how a download talks to the full-screen UI (proc, titulo, progresso, convertendo, galeria).
+// evento: download progress sent to the full-screen UI.
 type evento func(ev string, dado any)
 
 type progresso struct{ feito, total, vel, eta float64 }

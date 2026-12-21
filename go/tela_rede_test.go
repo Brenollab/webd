@@ -54,7 +54,7 @@ func TestTelaReal(t *testing.T) {
 		return out
 	}
 	passos := []passo{
-		{fase("input"), nil, "1-inicio"},
+		{func(a *App) bool { return a.fase == "input" && time.Since(a.t0) > 2*time.Second }, nil, "1-inicio"}, // logo done animating
 		{fase("input"), letras(VID), ""}, // a burst = paste: goes straight to probing
 		{fase("escolha"), nil, "2-escolha-video"},
 		{fase("escolha"), []string{"\t", "\t"}, "3-escolha-webm"},
@@ -85,7 +85,8 @@ func TestTelaReal(t *testing.T) {
 		{fase("baixando"), []string{"\x1b"}, "12-esc-cancelou"}, // esc: on purpose, not logged
 		{fase("input"), com([]string{"\x1b"}, letras(GRANDE+" 4k mkv\r")), ""},
 		{fase("baixando"), nil, ""},
-		{func(a *App) bool { return a.prog.dados != nil }, []string{"\x03"}, ""}, // quit mid-download: logged
+		{func(a *App) bool { d := a.prog.dados; return d != nil && d.total > 0 && d.feito > d.total/5 }, nil, "13-baixando"},
+		{fase("baixando"), []string{"\x03"}, ""}, // quit mid-download: logged
 	}
 
 	a := novoApp()
@@ -100,8 +101,18 @@ func TestTelaReal(t *testing.T) {
 		}
 		if pendente != "" { // frame after the previous keys were handled
 			var ls []string
+			var cor [][][2]string // styled frame, for README screenshots (WEBD_PRINTS=dir)
 			for _, l := range a.quadro(100, 40) {
 				ls = append(ls, strings.TrimRight(plano(l), " "))
+				var ss [][2]string
+				for _, sg := range l {
+					ss = append(ss, [2]string{sg.t, sg.e})
+				}
+				cor = append(cor, ss)
+			}
+			if d := os.Getenv("WEBD_PRINTS"); d != "" {
+				b, _ := json.Marshal(cor)
+				os.WriteFile(filepath.Join(d, pendente+".json"), b, 0o644)
 			}
 			quadros = append(quadros, "===== "+pendente+"\n"+strings.Join(ls, "\n"))
 			pendente = ""

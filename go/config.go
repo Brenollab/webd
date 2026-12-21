@@ -167,7 +167,7 @@ func guardarHistorico(url string) {
 	}
 }
 
-// --- session log: links that did not finish or failed go to webd.log on exit ---
+// Unfinished or failed links go to webd.log on exit.
 
 type erroLink struct{ url, msg string }
 

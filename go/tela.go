@@ -143,8 +143,6 @@ var SIMPLES = strings.NewReplacer("❯", "›", "✓", "√", "✗", "×", "▶"
 
 const INV = "\033[7m"
 
-// --- text helpers ------------------------------------------------------------------
-
 func init() { runewidth.DefaultCondition.EastAsianWidth = false }
 
 func larg(s string) int { return runewidth.StringWidth(s) }
@@ -244,8 +242,6 @@ func plano(l linha) string {
 	return sb.String()
 }
 
-// --- what the probe tells about a link ------------------------------------------------
-
 type formato struct {
 	Acodec         string  `json:"acodec"`
 	Vcodec         string  `json:"vcodec"`
@@ -268,8 +264,6 @@ type Info struct {
 }
 
 func nada(c string) bool { return c == "" || c == "none" }
-
-// --- the app ----------------------------------------------------------------------------
 
 type opcao struct {
 	ico, rot, desc string
@@ -410,7 +404,7 @@ func ou2(a, b float64) float64 {
 	return b
 }
 
-// ----- workers (called with a.mu held; the goroutines take it themselves)
+// Workers: called with a.mu held; their goroutines lock it themselves.
 
 func (a *App) sondar() {
 	gen, link := a.gen, a.urls[0]
@@ -658,8 +652,6 @@ func (a *App) apagarInfo() {
 	}
 }
 
-// ----- settings
-
 func (a *App) valor(k string) string {
 	v := campo(&CFG, k).Interface()
 	switch x := v.(type) {
@@ -743,8 +735,6 @@ func (a *App) voltar(manter bool) {
 	a.apagarInfo()
 	a.clip = areaTransf()
 }
-
-// ----- input
 
 func (a *App) enviar() {
 	var urls, palavras []string
@@ -920,8 +910,6 @@ func (a *App) tecla(k string) bool {
 func (a *App) temLista() bool {
 	return strings.Contains(a.urls[0], "list=") && (a.info == nil || a.info.Type != "playlist")
 }
-
-// ----- drawing
 
 type atalho struct{ k, rot string }
 
@@ -1273,8 +1261,6 @@ func (a *App) desenhar() {
 		a.ultimo = q
 	}
 }
-
-// --- keyboard ------------------------------------------------------------------------
 
 var SEQ = map[string]string{"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
 	"\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left"}

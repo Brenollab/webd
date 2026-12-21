@@ -420,7 +420,7 @@ func novaOuIgual(a, b string) bool {
 	return len(na) >= len(nb)
 }
 
-// estado returns the local version and em_dia / ausente / sem_rede / the newer version.
+// estado: local version, plus up to date, missing, offline or the newer version.
 func estado(prog string) (string, string) {
 	local := versaoLocal(prog)
 	if local == "" {
