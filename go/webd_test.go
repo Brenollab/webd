@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -108,14 +109,16 @@ func TestRevisao114(t *testing.T) {
 // hand edits that make no sense go back to the factory value; settings reach the command
 func TestAjustes(t *testing.T) {
 	dir := preparar(t)
+	pasta := filepath.Join(dir, "videos")
+	b, _ := json.Marshal(pasta)
 	os.WriteFile(CONFIG, []byte(`{"partes_paralelas": "muito", "lingua": "fr", "modo_rapido": "sim",
-		"video_padrao": "xyz", "pasta": "D:/videos", "historico": ["https://a.com/1"]}`), 0o644)
+		"video_padrao": "xyz", "pasta": `+string(b)+`, "historico": ["https://a.com/1"]}`), 0o644)
 	carregarConfig()
-	if CFG.PartesParalelas != 4 || CFG.Lingua != "pt" || !CFG.ModoRapido || CFG.VideoPadrao != "mp4" || CFG.Pasta != "D:/videos" {
+	if CFG.PartesParalelas != 4 || CFG.Lingua != "pt" || !CFG.ModoRapido || CFG.VideoPadrao != "mp4" || CFG.Pasta != pasta {
 		t.Fatal(CFG)
 	}
 	var salvo map[string]any
-	b, _ := os.ReadFile(CONFIG)
+	b, _ = os.ReadFile(CONFIG)
 	if json.Unmarshal(b, &salvo) != nil || len(salvo) != 11 || salvo["historico"] != nil {
 		t.Fatal(string(b)) // rewritten complete, history moved out
 	}
@@ -196,13 +199,19 @@ func TestTranscricao(t *testing.T) {
 }
 
 func TestPastaProibida(t *testing.T) {
-	for _, p := range []string{`C:\`, `C:`, `C:\Windows`, `c:\windows\system32`, `C:\Program Files\x`, `C:\ProgramData`, `pasta`, ``} {
+	ruins := []string{`C:\`, `C:`, `C:\Windows`, `c:\windows\system32`, `C:\Program Files\x`, `C:\ProgramData`, `pasta`, ``}
+	boas := []string{`D:\Videos`, `C:\Windowsx`}
+	if runtime.GOOS != "windows" {
+		ruins = []string{`/`, `/etc`, `/usr/bin`, `/var/log`, `/boot`, `pasta`, ``}
+		boas = []string{`/mnt/hd/videos`, `/etcx`, `/tmp/x`}
+	}
+	for _, p := range ruins {
 		if !pastaProibida(p) {
 			t.Error("deveria recusar", p)
 		}
 	}
 	casa, _ := os.UserHomeDir()
-	for _, p := range []string{filepath.Join(casa, "Downloads"), `D:\Videos`, `C:\Windowsx`} {
+	for _, p := range append(boas, filepath.Join(casa, "Downloads")) {
 		if pastaProibida(p) {
 			t.Error("deveria aceitar", p)
 		}

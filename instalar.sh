@@ -84,6 +84,7 @@ case ":$PATH:" in
     *) # Debian adds ~/.local/bin by itself only after a new login; Arch never does
         tirar_linha
         for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
-            [ -f "$rc" ] && echo "export PATH=\"\$HOME/.local/bin:\$PATH\"  $MARCA" >> "$rc"
+            if [ -f "$rc" ]; then echo "export PATH=\"\$HOME/.local/bin:\$PATH\"  $MARCA" >> "$rc"; fi
         done ;;
 esac
+exit 0
