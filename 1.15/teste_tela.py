@@ -13,8 +13,12 @@ import webd  # noqa: E402
 VID = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # 19 s, "Me at the zoo"
 GAL = "https://commons.wikimedia.org/wiki/File:Example.jpg"
 GRANDE = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"  # 4k mkv takes a while: room to cancel
-webd.CFG.update(pasta=sys.argv[1], lingua="pt", historico=[])
-webd.salvar_config = lambda: None  # never touch the real config.json
+webd.CFG.update(webd.PADRAO)
+webd.CFG.update(pasta=sys.argv[1])
+webd.HIST, webd.CACHE = Path(sys.argv[1]) / "historico.json", Path(sys.argv[1]) / "cache"
+webd.salvar_config()
+# settings, history, log and caches all go to the test folder, never the real ones
+webd.CONFIG = Path(sys.argv[1]) / "config.json"
 webd.LOG = Path(sys.argv[1]) / "webd.log"
 fase = lambda f: lambda a: a.fase == f
 PASSOS = [  # (wait until, keys, frame name to save after the keys)
@@ -40,8 +44,11 @@ PASSOS = [  # (wait until, keys, frame name to save after the keys)
     (fase("input"), ["\x1b"] + list("https://example.com/nada/aqui\r"), None),
     (fase("erro"), [], "9-erro"),
     (fase("erro"), ["\x1b"], None),
-    (fase("input"), ["\x10"], "10-pasta"),
-    (fase("pasta"), ["\x1b", "\x0c"], "11-english"),
+    (fase("input"), ["\x10"], "10-ajustes"),
+    (fase("ajustes"), ["down", "down", "right"], "10b-ajustes-mkv"),  # default video → mkv
+    (fase("ajustes"), ["left", "up", "up", "\r"], "10c-pasta"),
+    (fase("pasta"), ["\x1b"], None),
+    (fase("ajustes"), ["\x1b", "\x0c"], "11-english"),
     (fase("input"), ["\x0c"] + list(GRANDE + " 4k mkv\r"), None),
     (fase("baixando"), ["\x1b"], "12-esc-cancelou"),  # esc: on purpose, not logged
     (fase("input"), ["\x1b"] + list(GRANDE + " 4k mkv\r"), None),
@@ -95,4 +102,8 @@ texto = log.read_text(encoding="utf-8")
 print("===== webd.log\n" + texto)
 assert texto.count(GRANDE) == 1 and "não terminaram" in texto and "deram erro" in texto, texto
 assert "example.com/nada" in texto  # the link that failed earlier
+import json  # noqa: E402
+salvo = json.loads(webd.CONFIG.read_text(encoding="utf-8"))
+assert salvo["video_padrao"] == "mp4" and salvo["pasta"] == sys.argv[1], salvo  # mkv and back
+assert (Path(sys.argv[1]) / "historico.json").exists() and (Path(sys.argv[1]) / "cache").is_dir()
 print("ok")

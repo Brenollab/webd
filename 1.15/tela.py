@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -18,6 +19,8 @@ TXT = {
     "pt": {
         "tagline": "cole. escolha. pronto.",
         "cole": "Cole um link", "botao": "baixar", "pasta_tit": "Pasta de destino",
+        "ajustes": "ajustes", "mudar": "mudar", "editar": "editar arquivo", "ligado": "ligado",
+        "desligado": "desligado", "nenhum": "nenhum", "salvo_em": "salvo em {x}  ·  dá para editar à mão",
         "clip": "tem um link copiado  ·  ⇥ cola", "clip_ok": "da área de transferência  ·  ↵ baixa",
         "nao_link": "isso não parece um link: cole o endereço completo",
         "abrindo": "abrindo o link…", "abas": ("vídeo", "áudio", "extras"),
@@ -37,6 +40,8 @@ TXT = {
     "en": {
         "tagline": "paste. pick. done.",
         "cole": "Paste a link", "botao": "download", "pasta_tit": "Save to folder",
+        "ajustes": "settings", "mudar": "change", "editar": "edit file", "ligado": "on",
+        "desligado": "off", "nenhum": "none", "salvo_em": "saved in {x}  ·  editable by hand",
         "clip": "link in your clipboard  ·  ⇥ paste", "clip_ok": "from your clipboard  ·  ↵ download",
         "nao_link": "that doesn't look like a link: paste the full address",
         "abrindo": "opening the link…", "abas": ("video", "audio", "extras"),
@@ -75,6 +80,19 @@ EXTRAS = [  # (pt, en, format words)
     ("comentários (1000)", "comments (1000)", ["comentarios"]),
     ("galeria · imagens", "gallery · images", ["galeria"]),
     ("galeria · zip", "gallery · zip", ["galeria", "zip"]),
+]
+AJUSTES = [  # (config.json key, pt, en)
+    ("pasta", "pasta de download", "download folder"),
+    ("lingua", "idioma", "language"),
+    ("video_padrao", "formato de vídeo padrão", "default video format"),
+    ("audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"),
+    ("video_capitulos_e_tags", "capítulos e tags no vídeo", "chapters and tags in video"),
+    ("modo_rapido", "modo rápido (YouTube)", "fast mode (YouTube)"),
+    ("partes_paralelas", "partes baixadas em paralelo", "parallel fragments"),
+    ("navegador_cookies", "login pelo navegador", "sign in via browser"),
+    ("tirar_patrocinio", "cortar patrocínio", "cut sponsor segments"),
+    ("legenda_embutida", "legenda embutida no vídeo", "subtitles inside the video"),
+    ("guardar_historico", "guardar histórico de links", "keep link history"),
 ]
 PLATAFORMAS = {"youtube.com": "YouTube", "youtu.be": "YouTube", "x.com": "X / Twitter",
                "twitter.com": "X / Twitter", "instagram.com": "Instagram",
@@ -251,7 +269,7 @@ class App:
         self.fase, self.texto, self.aviso, self.urls = "input", "", "", []
         self.info, self.aba, self.sel, self.ext_v, self.playlist = None, 0, [0, 0, 0], 0, False
         self.proc, self.gen, self.prog, self.resultado, self.erro = None, 0, {}, None, ""
-        self.erro_galeria, self.saindo = False, False
+        self.erro_galeria, self.saindo, self.info_arq, self.sel_aj = False, False, None, 0
         self.hist_i, self.fim, self.inicio = -1, False, time.time()
         self.delays = [[(hash((r, c)) % 450) / 1000 for c in range(len(LOGO[0]))] for r in range(3)]
         self.clip = area_transf()
@@ -292,23 +310,42 @@ class App:
     def sondar(self):
         gen, url = self.gen, self.urls[0]
         self.fase, self.aviso = "probe", ""
-        cmd = [W.achar("yt-dlp") or "yt-dlp", "-J", "--flat-playlist", "--no-playlist",
-               "--no-warnings", url]
+        self.apagar_info()
+        base = [W.achar("yt-dlp") or "yt-dlp", "-J", "--flat-playlist", "--no-playlist",
+                "--no-warnings", "--cache-dir", str(W.CACHE / "yt-dlp")]
+        if W.CFG["navegador_cookies"]:
+            base += ["--cookies-from-browser", W.CFG["navegador_cookies"]]
+        deno = W.achar("deno")
+        # fast path first (no JavaScript challenge solver, ~6 s less on YouTube), deno if refused
+        com_js = ["--js-runtimes", f"deno:{deno}"] if deno else []
+        jeitos = [["--no-js-runtimes"], com_js] if W.CFG["modo_rapido"] else [com_js]
 
         def tarefa():
-            try:
-                p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                     text=True, encoding="utf-8", errors="replace", env=W._env())
-                self.proc = p
-                out, err = p.communicate()
-            except OSError as e:
-                out, err, p = "", str(e), None
+            for extra in jeitos:
+                try:
+                    p = subprocess.Popen(base + extra + [url], stdout=subprocess.PIPE,
+                                         stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                                         errors="replace", env=W._env())
+                    self.proc = p
+                    out, err = p.communicate()
+                except OSError as e:
+                    out, err, p = "", str(e), None
+                if gen != self.gen or (p and p.returncode == 0) or not W.RETENTAR.search(err):
+                    break
             if gen != self.gen:
                 return
             try:
                 if p and p.returncode == 0:
                     self.info = json.loads(out)
+                    # saved so the download skips a second extraction (yt-dlp --load-info-json)
+                    W.CACHE.mkdir(exist_ok=True)
+                    fd, self.info_arq = tempfile.mkstemp(prefix="webd-", suffix=".json",
+                                                         dir=W.CACHE)
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        f.write(out)
                     self.aba, self.sel, self.fase = 0, [0, 0, 0], "escolha"
+                    if W.CFG["video_padrao"] in VIDEOS:
+                        self.ext_v = VIDEOS.index(W.CFG["video_padrao"])
                     return
             except ValueError:
                 pass
@@ -351,6 +388,9 @@ class App:
         urls = list(self.urls)
         for u in urls:
             W.marcar(u, "fila")
+        # reuse the probe only where it is safe: one plain video or audio download
+        info = self.info_arq if (len(urls) == 1 and spec["tipo"] in ("video", "audio")
+                                 and "playlist" not in spec["mods"] and self.info) else None
 
         def tarefa():
             res = []
@@ -358,7 +398,8 @@ class App:
                 Path(pasta).mkdir(parents=True, exist_ok=True)
                 for i, u in enumerate(urls):
                     self.prog.update(i=i, dados=None, conv=None)
-                    res.append(W.executar(spec, u, pasta, quieto=True, cb=cb))
+                    res.append(W.executar(spec, u, pasta, quieto=True, cb=cb, info=info,
+                                          cancelado=lambda: gen != self.gen))
                     if gen != self.gen:
                         if not self.saindo:  # esc: canceled on purpose, nothing to log
                             for x in urls[i:]:
@@ -402,15 +443,74 @@ class App:
                 except OSError:
                     pass
 
+    def apagar_info(self):
+        if self.info_arq:
+            try:
+                os.unlink(self.info_arq)
+            except OSError:
+                pass
+            self.info_arq = None
+
     def adicionar_hist(self, url):
-        h = [url] + [u for u in W.CFG.get("historico", []) if u != url]
-        W.CFG["historico"] = h[:50]
+        W.guardar_historico(url)
+
+    # ----- settings
+    def valor(self, k):
+        v = W.CFG[k]
+        if isinstance(v, bool):
+            return tx("ligado" if v else "desligado")
+        if k == "pasta":
+            return corta_esq(v.replace(str(Path.home()), "~"), 24)
+        if k == "lingua":
+            return "português" if v == "pt" else "english"
+        return str(v) if v != "" else tx("nenhum")
+
+    def mudar(self, k, passo):
+        v = W.CFG[k]
+        if k == "pasta":
+            self.fase, self.texto, self.aviso = "pasta", v, ""
+            return
+        if isinstance(v, bool):
+            W.CFG[k] = not v
+            if k == "guardar_historico" and v:  # turned off: forget what was kept
+                W.HIST.unlink(missing_ok=True)
+        else:
+            ops = W.OPCOES[k]
+            W.CFG[k] = ops[(ops.index(v) + passo) % len(ops)]
         W.salvar_config()
+
+    def abrir_config(self):
+        try:
+            if W.WIN:  # breakaway: the editor must outlive webd (it kills its own job)
+                try:
+                    subprocess.Popen(["notepad", str(W.CONFIG)], creationflags=0x01000000)
+                except OSError:
+                    subprocess.Popen(["notepad", str(W.CONFIG)])
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open",
+                                  str(W.CONFIG)], stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+    def painel_ajustes(self, cols):
+        pw = max(40, min(cols - 4, 62))
+        iw, tit = pw - 6, tx("ajustes")
+        out = [[("╭─ ", DM), (tit, BD), (" " + "─" * (pw - 5 - larg(tit)) + "╮", DM)]]
+        pt = W.CFG["lingua"] == "pt"
+        for j, (k, rot_pt, rot_en) in enumerate(AJUSTES):
+            sel, val = j == self.sel_aj, self.valor(k)
+            esq = corta(("❯ " if sel else "  ") + (rot_pt if pt else rot_en), iw - larg(val) - 2)
+            out.append([("│  ", DM), (esq, BD if sel else ""), (" " * (iw - larg(esq) - larg(val)), ""),
+                        (val, "" if sel else DM), ("  │", DM)])
+        out.append([("╰" + "─" * (pw - 2) + "╯", DM)])
+        arq = str(W.CONFIG).replace(str(Path.home()), "~")
+        return out + [[], [(corta_esq(tx("salvo_em", x=arq), cols - 4), DM)]]
 
     def voltar(self, manter=True):
         self.fase, self.aviso, self.hist_i = "input", "", -1
         self.texto = " ".join(self.urls) if manter else ""
         self.info, self.playlist = None, False
+        self.apagar_info()
         self.clip = area_transf()
 
     # ----- input
@@ -436,22 +536,33 @@ class App:
         if k == "\x03":
             raise KeyboardInterrupt
         f = self.fase
+        if f == "ajustes":
+            if k in ("up", "down"):
+                self.sel_aj = (self.sel_aj + (1 if k == "down" else -1)) % len(AJUSTES)
+            elif k in ("left", "right", "\r", " "):
+                self.mudar(AJUSTES[self.sel_aj][0], -1 if k == "left" else 1)
+            elif k in ("e", "E"):
+                self.abrir_config()
+            elif k == "\x1b":
+                W.recarregar_config()  # hand edits made meanwhile count too
+                self.voltar(manter=False)
+            return
         if f in ("input", "pasta"):
-            hist = W.CFG.get("historico", [])
+            hist = W.ler_historico()
             if k == "\r":
                 if f == "pasta":
                     nova = os.path.expandvars(os.path.expanduser(self.texto.strip().strip('"')))
                     if os.path.isdir(nova):
                         W.CFG["pasta"] = nova
                         W.salvar_config()
-                        self.voltar(manter=False)
+                        self.fase, self.aviso = "ajustes", ""
                     else:
                         self.aviso = W.t("pasta_nao")
                 else:
                     self.enviar()
             elif k == "\x1b":
                 if f == "pasta":
-                    self.voltar(manter=False)
+                    self.fase, self.aviso = "ajustes", ""
                 else:
                     self.texto, self.aviso = "", ""
             elif k == "\x08":
@@ -466,7 +577,8 @@ class App:
                 self.hist_i = max(-1, min(len(hist) - 1, self.hist_i + (1 if k == "up" else -1)))
                 self.texto = hist[self.hist_i] if self.hist_i >= 0 else ""
             elif k == "\x10" and f == "input":  # ^p
-                self.fase, self.texto, self.aviso = "pasta", W.CFG["pasta"], ""
+                W.recarregar_config()
+                self.fase, self.aviso = "ajustes", ""
             elif k == "\x0c" and f == "input":  # ^l
                 W.CFG["lingua"] = "en" if W.CFG["lingua"] == "pt" else "pt"
                 W.salvar_config()
@@ -536,11 +648,12 @@ class App:
         f = self.fase
         if f == "input":
             h = [("↵", tx("baixar"))]
-            if W.CFG.get("historico"):
+            if W.ler_historico():
                 h.append(("↑", tx("historico")))
-            pasta = W.CFG["pasta"].replace(str(Path.home()), "~")
-            return h + [("^p", f"{tx('pasta')}: {corta_esq(pasta, 28)}"), ("^l", tx("idioma")),
-                        ("^c", tx("sair"))]
+            return h + [("^p", tx("ajustes")), ("^l", tx("idioma")), ("^c", tx("sair"))]
+        if f == "ajustes":
+            return [("↑↓", tx("escolher")), ("←→", tx("mudar")), ("e", tx("editar")),
+                    ("esc", tx("voltar"))]
         if f == "pasta":
             return [("↵", "ok"), ("esc", tx("voltar"))]
         if f in ("probe", "baixando"):
@@ -616,6 +729,8 @@ class App:
             url = corta(" ".join(self.urls), bw - 6)
             linhas += self.caixa(plataforma(self.urls[0]), [(url + " " * (bw - 6 - larg(url)), DM)], bw,
                                  tx("botao"), apagado=True)
+        elif f == "ajustes":
+            linhas += self.painel_ajustes(cols)
         elif f == "escolha":
             linhas += self.painel_escolha(cols, rows)
         elif f == "baixando":
@@ -773,5 +888,6 @@ def rodar(webd):
     finally:
         app.saindo = True
         app.cancelar()
+        app.apagar_info()
         sair_tela()
     print(f"  {DM}{W.t('tchau')}\033[0m")

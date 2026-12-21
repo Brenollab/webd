@@ -19,3 +19,6 @@ webd.log
 1.13/
 sandbox/
 .venv/
+historico.json
+webd-*.json
+cache/

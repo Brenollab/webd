@@ -1,5 +1,6 @@
 # Self-check for the format-word parser: python teste_webd.py
 import webd
+webd.CFG.update(webd.PADRAO)  # factory settings, whatever config.json says
 
 def spec(txt):
     s, erros = webd.montar(txt.split())
@@ -49,3 +50,19 @@ cmd, _ = webd.cmd_ytdlp(spec("flv"), "https://x", "C:/tmp")
 assert "-S" in cmd
 assert webd.BIN == webd.ROOT / "bin"
 print("ok 2")
+
+# settings: hand edits that make no sense go back to the factory value; settings reach the command
+webd.salvar_config = lambda: None
+webd.CFG.update(partes_paralelas="muito", lingua="fr", modo_rapido="sim", video_padrao="xyz")
+webd.arrumar_config()
+assert (webd.CFG["partes_paralelas"], webd.CFG["lingua"], webd.CFG["modo_rapido"]) == (4, "pt", True)
+assert spec("")["ext"] == "mp4"
+webd.CFG.update(navegador_cookies="firefox", tirar_patrocinio=True, video_padrao="mkv", modo_rapido=False)
+s = spec("")
+assert s["nav"] == "firefox" and "sem-patrocinio" in s["mods"] and s["ext"] == "mkv"
+cmd, _ = webd.cmd_ytdlp(s, "https://x", "C:/tmp")
+assert "--no-js-runtimes" not in cmd and "--sponsorblock-remove" in cmd and "firefox" in cmd
+cmd, _ = webd.cmd_ytdlp(spec("mp3"), "https://x", "C:/tmp", info="i.json", rapido=True)
+assert cmd[-2:] == ["--load-info-json", "i.json"] and "--no-js-runtimes" in cmd and "--embed-thumbnail" in cmd
+webd.CFG.update(webd.PADRAO)
+print("ok 3")

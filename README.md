@@ -2,7 +2,7 @@
 
 Baixador de vídeo, áudio, texto e imagem para o terminal, em Python. Um arquivo,
 sem instalar nada: ele mesmo baixa as ferramentas de que precisa (`yt-dlp`,
-`ffmpeg`, `gallery-dl`).
+`ffmpeg`, `gallery-dl`, `deno`).
 
 ```
                     █ █ █ █▀▀ █▀▄ █▀▄
@@ -39,13 +39,17 @@ Precisa de **Python 3.8+**. Só isso.
 irm https://raw.githubusercontent.com/Brenollab/download-WEB/main/instalar.ps1 | iex
 ```
 
-Instala em `%LOCALAPPDATA%\webd`, baixa yt-dlp, ffmpeg e gallery-dl, põe `webd` no PATH
-e oferece instalar o Python pelo winget se faltar. Nada fica rodando em segundo plano: o
-webd só existe enquanto a janela está aberta, e fechar mata tudo o que ele abriu. Para
-desinstalar:
+Cria a pasta `Downloads\webd` e põe **tudo** nela: o programa, as ferramentas
+(yt-dlp, ffmpeg, gallery-dl, deno), os ajustes, o histórico, o log e os caches. Nada vai
+para o AppData. Põe `webd` no PATH e oferece instalar o Python pelo winget se faltar.
+Nada fica rodando em segundo plano: o webd só existe enquanto a janela está aberta, e
+fechar mata tudo o que ele abriu.
+
+Desinstalar apaga a pasta `Downloads\webd` inteira e tira o `webd` do PATH. O que você
+baixou (vídeos, músicas) continua em `Downloads`:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\webd\instalar.ps1" -Remover
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\webd\instalar.ps1" -Remover
 ```
 
 > A linha acima só funciona com o repositório público. Com ele privado, baixe o
@@ -65,10 +69,32 @@ Na primeira vez ele pergunta se pode baixar o `yt-dlp` e o `ffmpeg` para a pasta
 
 ---
 
+## Ajustes
+
+`^p` na tela abre os ajustes. `←→` ou `↵` mudam o valor e salvam na hora; `e` abre o
+arquivo no Bloco de Notas. É tudo um `config.json` comum, que dá para editar à mão
+sem abrir o webd. Chave faltando ou valor inválido volta para o padrão sozinho.
+
+| chave | padrão | o que faz |
+|---|---|---|
+| `pasta` | Downloads | onde salvar |
+| `lingua` | `pt` | `pt` ou `en` |
+| `video_padrao` | `mp4` | formato de vídeo que já vem marcado |
+| `audio_capa_e_tags` | `true` | capa, título e artista dentro do mp3/m4a/ogg/flac |
+| `video_capitulos_e_tags` | `true` | capítulos e título dentro do vídeo |
+| `modo_rapido` | `true` | pula o desafio de JavaScript do YouTube (~6 s a menos); se falhar, refaz com ele |
+| `partes_paralelas` | `4` | pedaços baixados ao mesmo tempo (1, 2, 4, 8, 16) |
+| `navegador_cookies` | vazio | usa o login de `chrome`, `edge`, `firefox`… em todo download |
+| `tirar_patrocinio` | `false` | corta os trechos de patrocínio (SponsorBlock) |
+| `legenda_embutida` | `false` | põe a legenda dentro do vídeo |
+| `guardar_historico` | `true` | guarda os últimos 50 links (`↑` na tela) em `historico.json` |
+
+---
+
 ## Pelo cmd
 
 ```
-webd                              tela de colar link (^p pasta, ^l idioma, ↑ histórico)
+webd                              tela de colar link (^p ajustes, ^l idioma, ↑ histórico)
 webd LINK                         melhor vídeo (mp4, H.264 quando dá)
 webd LINK mp3 320k                formato por palavras
 webd LINK1 LINK2 LINK3 -j 3       três ao mesmo tempo
@@ -149,7 +175,9 @@ instalar.ps1      instalador de uma linha (e -Remover para desinstalar)
   teste_tela.py   roda a tela com teclas falsas e downloads reais
   NOTAS.md        como funciona por dentro e o que mudou da 1.14
 bin/              ferramentas baixadas (fora do git)
-config.json       pasta, idioma e histórico salvos (fora do git)
+config.json       ajustes, editáveis à mão (fora do git)
+historico.json    últimos links (fora do git)
+cache/            caches do yt-dlp, gallery-dl e deno (fora do git)
 webd.log          links que não terminaram ou deram erro, anotados ao fechar (fora do git)
 outros/           colinha de comandos yt-dlp e requisitos
 ```

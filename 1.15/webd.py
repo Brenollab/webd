@@ -1,4 +1,3 @@
-import difflib
 import json
 import os
 import re
@@ -8,9 +7,6 @@ import sys
 import threading
 import time
 import unicodedata
-import urllib.request
-import zipfile
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 VERSAO = "1.15"
@@ -24,8 +20,12 @@ WIN    = os.name == "nt"
 R, BD, DM = "\033[0m", "\033[1m", "\033[2m"
 RD, GR, YL, CY = "\033[91m", "\033[92m", "\033[93m", "\033[96m"
 
+# Windows: the unpacked build starts ~0.9 s faster than yt-dlp.exe, which unzips itself every run
 URL_YTDLP  = ("https://github.com/yt-dlp/yt-dlp/releases/latest/download/"
-              + ("yt-dlp.exe" if WIN else "yt-dlp"))
+              + ("yt-dlp_win.zip" if WIN else "yt-dlp"))
+URL_DENO   = ("https://github.com/denoland/deno/releases/latest/download/"
+              "deno-x86_64-pc-windows-msvc.zip")
+API_DENO   = "https://api.github.com/repos/denoland/deno/releases/latest"
 URL_FFMPEG = ("https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/"
               "ffmpeg-master-latest-win64-gpl.zip")
 API_YTDLP  = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
@@ -34,21 +34,60 @@ API_GDL    = "https://api.github.com/repos/mikf/gallery-dl/releases?per_page=30"
 GDL_RESERVA = "https://github.com/mikf/gallery-dl/releases/download/v1.31.10/gallery-dl.exe"
 
 
+HIST   = ROOT / "historico.json"
+CACHE  = ROOT / "cache"  # yt-dlp, deno and gallery-dl caches stay inside webd's folder
+
+# Settings: config.json holds all of them (factory values = what webd always did), so it can
+# be edited by hand; the full-screen UI has a screen for them too (^p).
+PADRAO = {
+    "pasta": str(Path.home() / "Downloads"),
+    "lingua": "pt",
+    "video_padrao": "mp4",
+    "audio_capa_e_tags": True,
+    "video_capitulos_e_tags": True,
+    "modo_rapido": True,
+    "partes_paralelas": 4,
+    "navegador_cookies": "",
+    "tirar_patrocinio": False,
+    "legenda_embutida": False,
+    "guardar_historico": True,
+}
+
+
 def _ler_config():
     try:
-        return json.loads(CONFIG.read_text(encoding="utf-8"))
+        dados = json.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return dados if isinstance(dados, dict) else {}
 
 
-CFG = {"pasta": str(Path.home() / "Downloads"), "lingua": "pt", **_ler_config()}
+_LIDO = _ler_config()
+CFG = {**PADRAO, **_LIDO}
 
 
 def salvar_config():
     try:
-        CONFIG.write_text(json.dumps(CFG, ensure_ascii=False, indent=2), encoding="utf-8")
+        CONFIG.write_text(json.dumps(CFG, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except OSError:
         pass
+
+
+def ler_historico():
+    try:
+        h = json.loads(HIST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [u for u in h if isinstance(u, str)] if isinstance(h, list) else []
+
+
+def guardar_historico(url):
+    if CFG["guardar_historico"]:
+        h = [url] + [u for u in ler_historico() if u != url]
+        try:
+            HIST.write_text(json.dumps(h[:50], ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
 
 
 TXT = {
@@ -75,7 +114,7 @@ TXT = {
         "exe_falhou":  "{x} baixou mas não rodou. Tente de novo.",
         "antivirus":   "O {x} sumiu logo após baixar: quase sempre é o Windows Defender "
                        "apagando por engano. Adicione a pasta bin às exclusões e baixe de novo.",
-        "sem_win":     "No Linux/Mac instale o ffmpeg pelo gerenciador de pacotes.",
+        "sem_win":     "No Linux/Mac instale o {x} pelo gerenciador de pacotes.",
         "erro_rede":   "falha no download: {x}",
         "consultando": "consultando versões…",
         "em_dia":      "em dia",
@@ -128,7 +167,7 @@ TXT = {
         "exe_falhou":  "{x} downloaded but did not run. Try again.",
         "antivirus":   "{x} vanished right after download: almost always Windows Defender "
                        "deleting it by mistake. Add the bin folder to exclusions and retry.",
-        "sem_win":     "On Linux/Mac install ffmpeg with your package manager.",
+        "sem_win":     "On Linux/Mac install {x} with your package manager.",
         "erro_rede":   "download failed: {x}",
         "consultando": "checking versions…",
         "em_dia":      "up to date",
@@ -374,6 +413,33 @@ VOCAB = sorted(set(ALTURAS) | set(CODECS) | set(FPS) | set(NAVS) | set(VID_YT) |
                | set(AUD_YT) | set(AUD_FF) | set(CAPA_EXT) | set(SUB_EXT) | set(TR_EXT)
                | set(TIPOS) | set(MODS) | set(ALIAS))
 
+OPCOES = {"lingua": ("pt", "en"), "video_padrao": (*VID_YT, *VID_FF),
+          "partes_paralelas": (1, 2, 4, 8, 16), "navegador_cookies": ("", *NAVS)}
+
+
+def arrumar_config():
+    """Fill in missing settings, undo hand edits that make no sense (back to the factory
+    value), move the old history list out, and save when anything changed."""
+    antes = dict(CFG)
+    hist = CFG.pop("historico", None)
+    if isinstance(hist, list) and not HIST.exists():
+        HIST.write_text(json.dumps(hist, ensure_ascii=False, indent=2), encoding="utf-8")
+    for k, v in PADRAO.items():
+        atual = CFG.get(k)
+        if type(atual) is not type(v) or (k in OPCOES and atual not in OPCOES[k]):
+            CFG[k] = v
+    if CFG != antes or not CONFIG.exists() or set(_LIDO) != set(CFG):
+        salvar_config()
+
+
+def recarregar_config():
+    """Pick up hand edits made while webd is open."""
+    CFG.update(_ler_config())
+    arrumar_config()
+
+
+arrumar_config()
+
 SUB_FLAGS = ["--write-subs", "--write-auto-subs", "--sub-langs", "pt.*,en.*",
              "--sleep-subtitles", "1", "--ignore-errors"]
 
@@ -389,7 +455,13 @@ def _norm(tk):
 def montar(tokens, fmt_id=None):
     """Turn format words into a spec dict. Returns (spec, errors)."""
     s = {"tipo": "video", "ext": None, "altura": None, "codec": None, "fps": "", "abr": None,
-         "mods": set(), "nav": None, "n": None, "fmt": fmt_id, "palavras": " ".join(tokens)}
+         "mods": set(), "nav": CFG["navegador_cookies"] or None, "n": None, "fmt": fmt_id,
+         "palavras": " ".join(tokens)}
+    # settings that act like format words the user always types
+    if CFG["tirar_patrocinio"]:
+        s["mods"].add("sem-patrocinio")
+    if CFG["legenda_embutida"]:
+        s["mods"].add("+legenda")
     erros, exts, tipos = [], [], []
     for bruto in tokens:
         tk = _norm(bruto)
@@ -413,6 +485,7 @@ def montar(tokens, fmt_id=None):
                 or tk in CAPA_EXT or tk in SUB_EXT or tk in TR_EXT:
             exts.append(tk)
         else:
+            import difflib
             perto = difflib.get_close_matches(tk, VOCAB, n=1)
             erros.append(t("nao_conheco", x=bruto)
                          + (f"  {DM}{t('quis_dizer', x=perto[0])}{R}" if perto else ""))
@@ -436,7 +509,7 @@ def montar(tokens, fmt_id=None):
         s["tipo"] = "audio"
         s["ext"] = ext_de(AUD_YT) or ext_de(AUD_FF) or ("mp3" if s["abr"] else None)
     else:
-        s["ext"] = ext_de(VID_YT) or ext_de(VID_FF) or ("mp4" if not fmt_id else None)
+        s["ext"] = ext_de(VID_YT) or ext_de(VID_FF) or (CFG["video_padrao"] if not fmt_id else None)
     if s["tipo"] != "galeria":
         soltos = sorted(s["mods"] & {"zip", "cbz", "meta", "grandes", "refazer"})
         erros += [t("so_galeria", x=x) for x in soltos + ([str(s["n"])] if s["n"] else [])]
@@ -446,12 +519,16 @@ def montar(tokens, fmt_id=None):
 # --- tools (yt-dlp, ffmpeg, gallery-dl) -------------------------------------
 
 def achar(prog):
-    local = BIN / (prog + (".exe" if WIN else ""))
-    return str(local) if local.exists() else shutil.which(prog)
+    exe = prog + (".exe" if WIN else "")
+    for local in (BIN / f"{prog}_win" / exe, BIN / exe):  # the unpacked yt-dlp has a folder
+        if local.exists():
+            return str(local)
+    return shutil.which(prog)
 
 
 def _env():
-    return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    return {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1",
+            "DENO_DIR": str(CACHE / "deno")}
 
 
 def _curl(url, destino=None, timeout=None):
@@ -467,10 +544,11 @@ def _curl(url, destino=None, timeout=None):
     return r.stdout if r.returncode == 0 else None
 
 
-def _baixar_arquivo(url, destino):
+def _baixar_arquivo(url, destino, tentativa=0):
     tmp = destino.with_name(destino.name + ".part")
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
+        import urllib.request
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req) as resp, open(tmp, "wb") as f:
             total, feito = int(resp.headers.get("Content-Length", 0)), 0
@@ -488,12 +566,16 @@ def _baixar_arquivo(url, destino):
             print("\r\033[K", end="")
             return True
         tmp.unlink(missing_ok=True)
+        if tentativa < 2 and "CERTIFICATE_VERIFY_FAILED" not in str(e):
+            time.sleep(3)  # a fresh connection (DNS still warming up) often fails only once
+            return _baixar_arquivo(url, destino, tentativa + 1)
         print(f"\r\033[K    {RD}{t('erro_rede', x=e)}{R}")
         return False
 
 
 def _json(url):
     try:
+        import urllib.request
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode("utf-8"))
@@ -524,21 +606,33 @@ def _roda(exe, args):
 
 def instalar(prog):
     print(f"  {DM}{t('baixando', x=prog)}{R}")
-    destino = BIN / (prog + (".exe" if WIN else ""))
-    if prog == "ffmpeg":
+    exe = prog + (".exe" if WIN else "")
+    destino = BIN / exe
+    if prog in ("ffmpeg", "deno") or (prog == "yt-dlp" and WIN):
         if not WIN:
-            print(f"    {YL}{t('sem_win')}{R}")
+            print(f"    {YL}{t('sem_win', x=prog)}{R}")
             return False
-        zip_tmp = BIN / "ffmpeg_download.zip"
-        if not _baixar_arquivo(URL_FFMPEG, zip_tmp):
+        import zipfile
+        zip_tmp = BIN / f"{prog}_download.zip"
+        url = {"ffmpeg": URL_FFMPEG, "deno": URL_DENO, "yt-dlp": URL_YTDLP}[prog]
+        if not _baixar_arquivo(url, zip_tmp):
             return False
         print(f"\r    {DM}{t('extraindo')}{R}", end="", flush=True)
         try:
             with zipfile.ZipFile(zip_tmp) as z:
-                for m in z.namelist():
-                    if os.path.basename(m) in ("ffmpeg.exe", "ffprobe.exe"):
-                        with z.open(m) as src, open(BIN / os.path.basename(m), "wb") as dst:
-                            shutil.copyfileobj(src, dst)
+                if prog == "yt-dlp":  # a whole folder, swapped in at once
+                    novo, pasta = BIN / "yt-dlp_win.novo", BIN / "yt-dlp_win"
+                    shutil.rmtree(novo, ignore_errors=True)
+                    z.extractall(novo)
+                    shutil.rmtree(pasta, ignore_errors=True)
+                    novo.rename(pasta)
+                    (BIN / "yt-dlp.exe").unlink(missing_ok=True)  # the old one-file build
+                    destino = pasta / exe
+                else:
+                    for m in z.namelist():
+                        if os.path.basename(m) in (exe, "ffprobe.exe"):
+                            with z.open(m) as src, open(BIN / os.path.basename(m), "wb") as dst:
+                                shutil.copyfileobj(src, dst)
         finally:
             zip_tmp.unlink(missing_ok=True)
         print("\r\033[K", end="")
@@ -583,7 +677,10 @@ def _versao_local(prog):
     except (OSError, subprocess.SubprocessError):
         return ""
     linha = next((l for l in r.stdout.splitlines() if l.strip()), "")
-    return (linha.split()[2] if len(linha.split()) > 2 else "") if prog == "ffmpeg" else linha.strip()
+    pos = {"ffmpeg": 2, "deno": 1}.get(prog)  # "ffmpeg version N-..." / "deno 2.9.6 (...)"
+    if pos is None:
+        return linha.strip()
+    return linha.split()[pos] if len(linha.split()) > pos else ""
 
 
 def _data(txt):
@@ -600,6 +697,8 @@ def estado(prog):
     elif prog == "ffmpeg":
         d = _json(API_FFMPEG) or {}
         local, remoto = _data(local), _data(d.get("name") or d.get("published_at"))
+    elif prog == "deno":
+        remoto = (_json(API_DENO) or {}).get("tag_name", "")
     else:
         remoto = _release_gdl()[1]
     local, remoto = local.lstrip("v"), remoto.lstrip("v")
@@ -609,7 +708,8 @@ def estado(prog):
     return prog, local, ("em_dia" if nums(local) >= nums(remoto) else remoto)
 
 
-PROGS = ("yt-dlp", "ffmpeg", "gallery-dl")
+# deno solves YouTube's JavaScript challenges: only used when the fast path is refused
+PROGS = ("yt-dlp", "ffmpeg", "gallery-dl", "deno")
 
 
 def ferramentas(acao=None):
@@ -704,8 +804,16 @@ def _seletor(s):
     return "/".join(dict.fromkeys(degraus))
 
 
-def cmd_ytdlp(s, url, pasta):
-    """yt-dlp command line for a spec. Also returns the ffmpeg conversion to run after."""
+# failures worth one more try with deno solving YouTube's JavaScript challenges
+RETENTAR = re.compile(r"challenge|javascript|js runtime|signature|nsig|format is not available"
+                      r"|403|forbidden|expired", re.I)
+CAPA_OK = ("mp3", "m4a", "opus", "ogg", "vorbis", "flac", "alac")  # audio that can hold a cover
+
+
+def cmd_ytdlp(s, url, pasta, info=None, rapido=None):
+    """yt-dlp command line for a spec. Also returns the ffmpeg conversion to run after.
+    info: probe JSON to reuse (skips a second extraction). rapido: skip the JavaScript
+    challenge solver (~6 s less on YouTube); executar() retries with it when refused."""
     plist = "playlist" in s["mods"]
     if plist:
         saida = os.path.join(pasta, "%(playlist&{}|)s",
@@ -719,7 +827,14 @@ def cmd_ytdlp(s, url, pasta):
          "--yes-playlist" if plist else "--no-playlist", "-o", saida,
          "--progress", "--newline", "--progress-template", PROGRESSO,
          "--print", "video:@T%(title)s", "--print", "after_move:@F%(filepath)s",
-         "--no-simulate"]
+         "--no-simulate", "--concurrent-fragments", str(CFG["partes_paralelas"]),
+         "--cache-dir", str(CACHE / "yt-dlp")]
+    if rapido is None:
+        rapido = CFG["modo_rapido"]
+    if rapido:
+        c += ["--no-js-runtimes"]
+    elif achar("deno"):
+        c += ["--js-runtimes", f"deno:{achar('deno')}"]
     if ff:
         c += ["--ffmpeg-location", str(Path(ff).parent)]
     if s["nav"]:
@@ -765,6 +880,12 @@ def cmd_ytdlp(s, url, pasta):
             if ext != "webm":
                 c += ["--remux-video", ext]
 
+    # free extras: tags and cover in audio, tags and chapters in video
+    if tipo == "audio" and ext in CAPA_OK and CFG["audio_capa_e_tags"]:
+        c += ["--embed-metadata", "--embed-thumbnail"]
+    elif tipo == "video" and ext in ("mp4", "mkv", "mov", "webm") and "capitulos" not in m \
+            and CFG["video_capitulos_e_tags"]:
+        c += ["--embed-metadata", "--embed-chapters"]
     if "+legenda" in m and tipo == "video":
         c += [*SUB_FLAGS, "--embed-subs"]
     if "+capa" in m:
@@ -777,7 +898,7 @@ def cmd_ytdlp(s, url, pasta):
         c += ["--sponsorblock-remove", "all"]
     if "live" in m:
         c += ["--live-from-start"]
-    return c + [url], conv
+    return c + (["--load-info-json", info] if info else [url]), conv
 
 
 def converter(arq, ext, tentativas, abr, quieto=False):
@@ -897,6 +1018,14 @@ def rodar_ytdlp(cmd, quieto, cb=None):
 
 def rodar_galeria(s, url, pasta, quieto, cb=None):
     cmd = [achar("gallery-dl") or "gallery-dl", "-d", pasta, "--sleep-request", "0.5"]
+    try:  # its cache (logins, cookies) goes to webd's folder instead of AppData
+        CACHE.mkdir(exist_ok=True)
+        cfg = CACHE / "gallery-dl.json"
+        cfg.write_text(json.dumps({"cache": {"file": str(CACHE / "gallery-dl.sqlite3")}}),
+                       encoding="utf-8")
+        cmd += ["-c", str(cfg)]
+    except OSError:
+        pass
     if s["n"]:
         cmd += ["--range", f"1-{s['n']}"]
     if s["nav"]:
@@ -932,14 +1061,20 @@ def rodar_galeria(s, url, pasta, quieto, cb=None):
     return p.returncode == 0, url, [ultimo if cb and ultimo else t("arquivos", n=n)], erro
 
 
-def executar(s, url, pasta, quieto=False, cb=None):
-    """Download one link with a spec. Returns (ok, title, files, error)."""
+def executar(s, url, pasta, quieto=False, cb=None, info=None, cancelado=lambda: False):
+    """Download one link with a spec. Returns (ok, title, files, error).
+    Tries the fastest way first: cached probe info, then a fresh run, then with deno."""
     inicio = time.time() - 2
     if s["tipo"] == "galeria":
         ok, titulo, arquivos, erro = rodar_galeria(s, url, pasta, quieto, cb)
     else:
-        cmd, conv = cmd_ytdlp(s, url, pasta)
-        ok, titulo, arquivos, erro = rodar_ytdlp(cmd, quieto, cb)
+        r = CFG["modo_rapido"]
+        for inf, rapido in ([(info, r)] if info else []) + [(None, r)] + ([(None, False)] if r else []):
+            cmd, conv = cmd_ytdlp(s, url, pasta, inf, rapido)
+            ok, titulo, arquivos, erro = rodar_ytdlp(cmd, quieto, cb)
+            # cached media links expire, so any failure there retries fresh
+            if ok or cancelado() or (not inf and not RETENTAR.search(erro or "")):
+                break
         if ok and conv:
             if cb:
                 cb("convertendo", conv[0])
@@ -986,6 +1121,7 @@ def baixar(urls, s, pasta=None, jobs=1):
         marcar(u, "fila")
     print()
     if jobs > 1 and len(urls) > 1:
+        from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(jobs) as ex:
             resultados = list(ex.map(lambda u: baixar_um(s, u, pasta, quieto=True), urls))
     else:

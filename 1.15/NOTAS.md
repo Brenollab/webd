@@ -53,12 +53,33 @@ Só documentação: o programa não lê nada daqui.
   - O ⇥ colava o link que estava copiado quando a tela abriu, não o atual.
   - O erro "Sign in to confirm you're not a bot" virou uma dica: `LINK chrome`.
 
+## Velocidade, ajustes e pasta própria
+
+- **Velocidade** (vídeo de 3:33 em 1080, do colar ao arquivo pronto): 14,4 s → 3,3 s.
+  - `yt-dlp_win.zip` (desempacotado) abre em 0,56 s; o `yt-dlp.exe` único levava 1,43 s.
+  - `modo_rapido` passa `--no-js-runtimes`: pula o desafio de JavaScript do YouTube
+    (~6 s). Sem ele só some o formato 18 (360p com áudio junto). Se o download falhar
+    com erro de desafio, assinatura ou 403, refaz sozinho com o `deno`.
+  - O JSON da consulta é reaproveitado no download (`--load-info-json`), em vez de
+    consultar o site duas vezes. Se esse JSON estiver velho, refaz do zero.
+  - `--concurrent-fragments` (ajuste `partes_paralelas`) e imports preguiçosos
+    (abrir o programa: ~450 ms → ~310 ms).
+- **Ajustes**: `^p` na tela, ou `config.json` à mão. `PADRAO` tem os valores de
+  fábrica e `arrumar_config()` completa chave faltando e desfaz valor inválido.
+  O histórico saiu do `config.json` para `historico.json`.
+- **Tudo numa pasta**: o instalador cria `Downloads\webd`. Caches do yt-dlp,
+  gallery-dl e deno vão para `webd\cache` (`--cache-dir`, `-c`, `DENO_DIR`), não para
+  o AppData. `-Remover` apaga a pasta inteira e tira do PATH; o que foi baixado fica.
+- Download das ferramentas tenta 3 vezes (a primeira conexão às vezes falha no DNS).
+- Testado no Windows Sandbox: instala as 4 ferramentas, `webd` funciona num cmd
+  novo, nada aparece no AppData, desinstalar não deixa rastro.
+
 ## O que não tem (de propósito)
 
 - Clique de mouse e o brilho animado que passa pelo logo (o yoinks tem). Aqui
   só tem a entrada do logo, letra por letra.
-- Modificadores (`+legenda`, `sem-patrocinio`, `chrome` para cookies, `-j`)
-  continuam só no comando: `webd LINK 1080 +legenda chrome`.
+- `-j` e os modificadores avulsos (`+capa`, `capitulos`, `live`) continuam só no
+  comando. Legenda embutida, sem patrocínio e cookies do navegador viraram ajustes.
 
 ## Por dentro
 
@@ -76,5 +97,5 @@ Só documentação: o programa não lê nada daqui.
 
 - `python teste_webd.py`: o leitor de formatos.
 - `python teste_tela.py PASTA_VAZIA`: roda a tela com teclas falsas e
-  downloads reais (ogg, `link wma`, galeria, cancelar, erro, pasta, idioma).
-  Imprime cada quadro em texto. Precisa de internet e leva cerca de 1 minuto.
+  downloads reais (ogg, `link wma`, galeria, cancelar, erro, ajustes, pasta, idioma,
+  log ao fechar). Imprime cada quadro em texto. Precisa de internet, leva ~25 s.
