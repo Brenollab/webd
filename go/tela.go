@@ -1480,6 +1480,9 @@ func (a *App) tecla(k string) bool {
 	case "escolha":
 		ops := a.opcoes()
 		s := &a.sel[a.aba]
+		if k != "\r" { // already choosing: the next Enter is meant
+			a.abriuT = time.Time{}
+		}
 		switch k {
 		case "up":
 			*s = (*s - 1 + len(ops)) % len(ops)

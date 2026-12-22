@@ -207,11 +207,13 @@ func TestTipoDoLink(t *testing.T) {
 	if abre("https://a.com/x", Info{Type: "galeria", PlaylistCount: 4}) != 2 || len(a.opcoes()) != 2 {
 		t.Fatal("photos", a.opcoes())
 	}
-	a.tecla("right")
 	a.quadro(100, 30)
 	a.tecla("\r") // typed for the link, landed on the picker
 	if a.aba != 2 || a.fase != "escolha" {
 		t.Fatal(a.aba, a.fase)
+	}
+	if a.tecla("down"); !a.abriuT.IsZero() { // a quick pick + Enter must download
+		t.Fatal("Enter still blocked after choosing")
 	}
 	if SEM_FOTO.MatchString("No video formats found!; Confirm you are on the latest version") || !SEM_FOTO.MatchString("Sign in to confirm you're not a bot") {
 		t.Fatal("SEM_FOTO")
