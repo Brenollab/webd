@@ -71,6 +71,7 @@ The last row is the audio quality, for music and for the sound of a video: click
 for more than that makes a bigger file, not a better one.
 
 The format screen opens on what the link is: a song on audio (mp3), a video on video (mp4), photos on the gallery.
+What needs a tool you removed (ffmpeg, gallery-dl…) is red: pick it and webd offers to install the tool, then goes on with the download.
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
 Click one to select it, `x` cancels the selected one, `Esc` cancels them all. A file with the same name is never lost: the new one gets a `(2)`.
 

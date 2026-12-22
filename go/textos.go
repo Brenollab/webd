@@ -66,7 +66,9 @@ var TXT = map[string]map[string]string{
 		"tchau":       "até mais",
 		"log_fechou":  "webd fechado",
 		"pede_login": "o site pediu login: repita com o nome do seu navegador, " +
-			"ex.  LINK chrome  (usa os cookies dele), ou ligue em ajustes, rede",
+			"ex.  LINK firefox  (usa os cookies dele), ou ligue em ajustes, rede",
+		"robo": "o YouTube está limitando esta internet por enquanto: espere um pouco e tente de novo, " +
+			"ou ligue o login pelo navegador em ajustes, rede",
 		"log_janela": "janela fechada",
 		"log_faltam": "não terminaram:",
 		"log_erros":  "deram erro:",
@@ -124,7 +126,9 @@ var TXT = map[string]map[string]string{
 		"tchau":       "bye",
 		"log_fechou":  "webd closed",
 		"pede_login": "the site asked to sign in: retry with your browser's name, " +
-			"e.g.  LINK chrome  (uses its cookies), or turn it on in settings, network",
+			"e.g.  LINK firefox  (uses its cookies), or turn it on in settings, network",
+		"robo": "YouTube is limiting this connection for now: wait a while and try again, " +
+			"or turn on sign in via browser in settings, network",
 		"log_janela": "window closed",
 		"log_faltam": "did not finish:",
 		"log_erros":  "failed:",

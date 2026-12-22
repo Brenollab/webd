@@ -49,8 +49,9 @@ var TXT_TELA = map[string]map[string]string{
 		"nao_e_dele": "o webd não instalou o {x} aqui: nada para apagar",
 		"em_uso":     "não deu para apagar tudo de {x}: feche outro webd aberto e tente de novo",
 		"tudo_dia":   "tudo em dia",
-		"falta_aqui": "falta o {x}: instale em ^p, ferramentas",
-		"videos":     "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
+		"falta_tit":  "falta o {x}", "falta_q": "isso precisa dele. baixar agora (~{mb} MB) e continuar?",
+		"falta_vai": "baixando o {x}, depois segue sozinho", "falta_sim": "↵ baixar o {x}", "falta_nao": "agora não", "sem": "sem {x}",
+		"videos": "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
 		"demora": "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
 		"geral": "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
 		"arquivo_repetido:copia": "guardar os dois", "arquivo_repetido:troca": "substituir",
@@ -83,8 +84,9 @@ var TXT_TELA = map[string]map[string]string{
 		"nao_e_dele": "webd didn't install {x} here: nothing to delete",
 		"em_uso":     "couldn't delete all of {x}: close any other webd and try again",
 		"tudo_dia":   "everything is up to date",
-		"falta_aqui": "{x} is missing: install it in ^p, tools",
-		"videos":     "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
+		"falta_tit":  "{x} is missing", "falta_q": "this needs it. download it now (~{mb} MB) and go on?",
+		"falta_vai": "downloading {x}, then it goes on by itself", "falta_sim": "↵ download {x}", "falta_nao": "not now", "sem": "no {x}",
+		"videos": "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
 		"demora": "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
 		"geral": "general", "video": "video", "audio": "audio", "rede": "network",
 		"arquivo_repetido:copia": "keep both", "arquivo_repetido:troca": "replace",
@@ -398,7 +400,10 @@ type App struct {
 	cliqueY                  int    // last click on an option, to spot a double click
 	cliqueT                  time.Time
 	trocaT                   time.Time // last click that changed the screen
-	abriuT                   time.Time // when the picker opened
+	abriuT                   time.Time // when the picker, or the question about a tool, opened
+	falta, faltaDe           string    // the tool being asked for, and the screen that needs it
+	depois                   func()    // what to do once it is installed
+	semProg                  []string  // missing tools, as of the last check (looking them up every frame is slow)
 	apagaT                   time.Time // last backspace
 	apagaN                   int       // backspaces in a row, as fast as a key held down
 	hs                       []atalho  // shortcuts drawn, clickable too
@@ -680,7 +685,13 @@ func (a *App) sondar() {
 	gdl := achar("gallery-dl")
 	fotos := func() (achou, vale bool) {
 		if gdl == "" {
-			return false, true
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			if gen == a.gen {
+				a.voltar(true)
+				a.pedir("gallery-dl", a.enviar)
+			}
+			return true, true
 		}
 		out, _, _, vale := roda(gdl, append(baseGaleria(CFG.NavegadorCookies), "--http-timeout", "10", "--retries", "1",
 			"--range", fmt.Sprintf("1-%d", MAX_FOTOS), "-g", link)...)
@@ -723,11 +734,11 @@ func (a *App) sondar() {
 				return
 			}
 		}
-		if !ok && !foto && !SEM_FOTO.MatchString(errS) { // no video there: maybe photos
+		if !ok && !foto && gdl != "" && !SEM_FOTO.MatchString(errS) { // no video there: maybe photos
 			if achou, vale := fotos(); achou || !vale {
 				return
 			}
-			foto = gdl != ""
+			foto = true
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -758,13 +769,54 @@ func (a *App) sondar() {
 		if _, depois, achou := strings.Cut(ult, "ERROR:"); achou {
 			ult = depois
 		}
-		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), !foto)
+		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), !foto && !SEM_FOTO.MatchString(errS))
 		marcar(link, "erro", a.erro)
+		if comJS == nil && plataforma(link) == "YouTube" && RETENTAR.MatchString(errS) {
+			a.pedir("deno", a.sondar)
+		}
 	}()
+}
+
+// pedir offers to install a missing tool; when it is ready, depois runs from the screen that needed it.
+func (a *App) pedir(prog string, depois func()) {
+	a.falta, a.faltaDe, a.depois = prog, a.fase, depois
+	a.fase, a.aviso, a.abriuT = "falta", "", time.Now()
+}
+
+func (a *App) verProgs() {
+	a.semProg = nil
+	for _, p := range PROGS {
+		if achar(p) == "" {
+			a.semProg = append(a.semProg, p)
+		}
+	}
+}
+
+// specDe: what a row of the picker downloads.
+func specDe(o opcao) Spec {
+	spec, _ := montar(o.palavras, "")
+	spec.Altura, spec.Abr = o.alt, "" // what is on screen, not the defaults for typed words
+	if o.kbps > 0 {
+		spec.Abr = fmt.Sprintf("%dk", o.kbps)
+	}
+	return spec
+}
+
+// faltaPara: the missing tool that keeps a row of the picker from working, "" when it works.
+func (a *App) faltaPara(o opcao) string {
+	if len(a.semProg) > 0 {
+		for _, p := range precisa(specDe(o)) {
+			if slices.Contains(a.semProg, p) {
+				return p
+			}
+		}
+	}
+	return ""
 }
 
 // escolher opens the picker for what the link has.
 func (a *App) escolher(inf Info) {
+	a.verProgs()
 	a.info, a.fase, a.nome = &inf, "escolha", ""
 	a.preferidos()
 	if CFG.BaixarDireto {
@@ -839,9 +891,11 @@ func (a *App) trocarExt(i int) {
 }
 
 func (a *App) baixar(spec Spec, rotulo string) {
-	if spec.Tipo == "galeria" && achar("gallery-dl") == "" {
-		a.mostrarErro(t("falta_cli", "x", "gallery-dl"), false)
-		return
+	for _, p := range precisa(spec) {
+		if achar(p) == "" {
+			a.pedir(p, func() { a.baixar(spec, rotulo) })
+			return
+		}
 	}
 	if a.playlist || (a.info != nil && a.info.Type == "playlist") {
 		spec.Mods["playlist"] = true
@@ -1226,11 +1280,9 @@ func (a *App) enviar() {
 		a.aviso = tx("ocupado")
 		return
 	}
-	for _, p := range []string{"yt-dlp", "ffmpeg"} {
-		if achar(p) == "" {
-			a.aviso = tx("falta_aqui", "x", p)
-			return
-		}
+	if len(palavras) == 0 && achar("yt-dlp") == "" {
+		a.pedir("yt-dlp", a.enviar)
+		return
 	}
 	a.urls = urls
 	a.gen++
@@ -1260,9 +1312,12 @@ func (a *App) clique(x, y int) bool {
 		return true
 	}
 	if op, ok := strings.CutPrefix(k, "op:"); ok {
-		// same screen row, not same option: the first click may scroll the list
-		if y != a.cliqueY || time.Since(a.cliqueT) > 500*time.Millisecond || (a.fase == "escolha" && !CFG.DuploClique) {
-			n, _ := strconv.Atoi(op)
+		n, _ := strconv.Atoi(op)
+		if a.fase == "escolha" && n < len(a.opcoes()) && a.faltaPara(a.opcoes()[n]) != "" { // red: one click asks for the tool
+			a.selecionar(n)
+			a.abriuT = time.Time{}
+		} else if y != a.cliqueY || // same screen row, not same option: the first click may scroll the list
+			time.Since(a.cliqueT) > 500*time.Millisecond || (a.fase == "escolha" && !CFG.DuploClique) {
 			a.selecionar(n)
 			a.cliqueY, a.cliqueT = y, time.Now()
 			return true
@@ -1518,15 +1573,17 @@ func (a *App) tecla(k string) bool {
 			if time.Since(a.abriuT) < 400*time.Millisecond { // an Enter meant for the link: nobody read the options yet
 				return true
 			}
-			o := ops[*s]
-			spec, _ := montar(o.palavras, "")
-			spec.Altura, spec.Abr = o.alt, "" // what is on screen, not the defaults for typed words
-			if o.kbps > 0 {
-				spec.Abr = fmt.Sprintf("%dk", o.kbps)
-			}
-			a.baixar(spec, strings.TrimSpace(o.rot))
+			a.baixar(specDe(ops[*s]), strings.TrimSpace(ops[*s].rot))
 		case "\x1b":
 			a.voltar(true)
+		}
+	case "falta":
+		switch {
+		case k == "\x1b": // an install already going ends in the background
+			a.fase, a.aviso, a.depois = a.faltaDe, "", nil
+		case k == "\r" && a.instalando == "" && time.Since(a.abriuT) > 400*time.Millisecond: // not the Enter that got here
+			a.aviso = ""
+			a.instalarFerramentas([]int{slices.Index(PROGS, a.falta)})
 		}
 	case "pronto":
 		switch k {
@@ -1637,6 +1694,11 @@ func (a *App) atalhos() []atalho {
 			h = append(h, atalho{"n", tx("renomear")})
 		}
 		return append(h, atalho{"↵", tx("baixar")}, atalho{"esc", tx("voltar")})
+	case "falta":
+		if a.instalando != "" {
+			return []atalho{{"esc", tx("voltar")}}
+		}
+		return []atalho{{"↵", tx("botao")}, {"esc", tx("falta_nao")}}
 	case "pronto":
 		h := []atalho{{"o", tx("abrir")}}
 		if a.umArquivo() {
@@ -1666,6 +1728,11 @@ func caixa(titulo string, conteudo linha, largura int, botao string, apagado boo
 		base = append(base, seg{"╰" + borda + "╯", cor})
 	}
 	return []linha{topo, meio, base}
+}
+
+func botao(txt string) []linha {
+	borda := strings.Repeat("─", larg(txt)+6)
+	return []linha{{{"╭" + borda + "╮", DM}}, {{"│   ", DM}, {txt, BD}, {"   │", DM}}, {{"╰" + borda + "╯", DM}}}
 }
 
 func (a *App) campo(n int, placeholder string) linha {
@@ -1761,6 +1828,21 @@ func (a *App) quadro(cols, rows int) []linha {
 			a.linT = len(linhas)
 			linhas = append(linhas, a.painelLista(cols, max(3, min(10, rows-16)), gira, true)...)
 		}
+	case "falta":
+		linhas = append(linhas, linha{{tx("falta_tit", "x", a.falta), BD + RD}})
+		if a.instalando != "" {
+			linhas = append(linhas, linha{{tx("falta_vai", "x", a.instalando), DM}}, linha{}, linha{{gira + " ", ""}, {corta(a.passo, max(10, cols-8)), DM}})
+			break
+		}
+		for _, l := range quebra(tx("falta_q", "mb", PESO_MB[a.falta]), max(10, min(cols-6, 62))) {
+			linhas = append(linhas, linha{{l, DM}})
+		}
+		if a.aviso != "" {
+			for _, l := range quebra(simplificar(a.aviso), max(10, min(cols-6, 62))) {
+				linhas = append(linhas, linha{{l, ""}})
+			}
+		}
+		linhas = append(append(linhas, linha{}), botao(tx("falta_sim", "x", a.falta))...)
 	case "pronto":
 		r := a.res
 		topo := tx("pronto")
@@ -1778,10 +1860,7 @@ func (a *App) quadro(cols, rows int) []linha {
 		if r.erro != "" {
 			linhas = append(linhas, linha{{"✗ " + corta(r.erro, min(cols-6, 70)), DM}})
 		}
-		b := tx("outro")
-		linhas = append(linhas, linha{}, linha{{"╭" + strings.Repeat("─", larg(b)+6) + "╮", DM}},
-			linha{{"│   ", DM}, {b, BD}, {"   │", DM}},
-			linha{{"╰" + strings.Repeat("─", larg(b)+6) + "╯", DM}})
+		linhas = append(append(linhas, linha{}), botao(tx("outro"))...)
 	default:
 		for _, l := range quebra("✗ "+a.erro, max(10, min(cols-6, 72))) {
 			linhas = append(linhas, linha{{l, BD}})
@@ -1899,7 +1978,11 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 			marca, est = "❯ ", BD
 		}
 		txt := corta(marca+o.ico+" "+o.rot, iw)
-		desc := ""
+		desc, estD := "", DM
+		if p := a.faltaPara(o); p != "" {
+			o.desc = tx("sem", "x", p)
+			est, estD = est+RD, RD
+		}
 		if larg(o.desc) <= iw-larg(txt)-2 {
 			desc = o.desc
 		}
@@ -1910,7 +1993,7 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 			seta = "↓"
 		}
 		meio := strings.Repeat(" ", max(0, iw-larg(txt)-larg(desc)))
-		dir = append(dir, linha{{MARGEM, DM}, {txt, est}, {meio + desc + " " + seta + "│", DM}})
+		dir = append(dir, linha{{MARGEM, DM}, {txt, est}, {meio, ""}, {desc, estD}, {" " + seta + "│", DM}})
 	}
 	divisa := func(tit string) linha {
 		return linha{{"├─ " + tit + " " + strings.Repeat("─", max(0, pw-larg(tit)-5)) + "┤", DM}}
@@ -2075,6 +2158,9 @@ func (a *App) desenhar() {
 	if a.fase == "input" || a.fase == "pronto" {
 		alvos = map[string]alvo{"  " + tx("botao") + "  ": {"\r", 1, 0}, tx("outro"): {"\r", 1, 4},
 			tx("clip"): {"\t", 0, 0}, tx("clip_ok"): {"\r", 0, 0}}
+	}
+	if a.fase == "falta" {
+		alvos[tx("falta_sim", "x", a.falta)] = alvo{"\r", 1, 4}
 	}
 	ajustes := slices.Contains(ABAS_AJ, a.fase)
 	abas, op := []string(nil), 0

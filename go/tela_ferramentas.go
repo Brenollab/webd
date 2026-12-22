@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -56,6 +57,9 @@ func (a *App) checar(i int) {
 }
 
 func (a *App) instalarFerramentas(quais []int) {
+	if a.ferrs == nil { // the tools screen was never opened
+		a.ferrs = make([]ferramenta, len(PROGS))
+	}
 	a.instalando = PROGS[quais[0]]
 	a.fimT.Add(1)
 	go func() {
@@ -71,7 +75,7 @@ func (a *App) instalarFerramentas(quais []int) {
 			a.mu.Unlock()
 			ok := instalar(PROGS[i])
 			a.mu.Lock()
-			if !ok && a.fase == "ferramentas" {
+			if !ok && (a.fase == "ferramentas" || a.fase == "falta") {
 				a.aviso = "✗ " + PROGS[i] + ": " + a.passo
 			}
 			a.checar(i)
@@ -79,8 +83,13 @@ func (a *App) instalarFerramentas(quais []int) {
 		}
 		SAIDA = os.Stdout
 		a.mu.Lock()
+		defer a.mu.Unlock()
 		a.instalando = ""
-		a.mu.Unlock()
+		a.verProgs()
+		if a.fase == "falta" && !a.saindo && !slices.Contains(a.semProg, a.falta) { // go on with what was asked
+			a.fase = a.faltaDe
+			a.depois()
+		}
 	}()
 }
 

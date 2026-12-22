@@ -325,3 +325,66 @@ func TestLarguras(t *testing.T) {
 		}
 	}
 }
+
+// without ffmpeg: what needs it is red and asks to install it, text still works
+func TestSemFerramenta(t *testing.T) {
+	preparar(t)
+	t.Setenv("PATH", "")
+	os.MkdirAll(BIN, 0o755)
+	os.WriteFile(filepath.Join(BIN, exeDe("yt-dlp")), nil, 0o755)
+	a := novoApp()
+	a.urls, a.fase = []string{"https://a.com/x"}, "probe"
+	a.escolher(Info{Title: "t", Formats: []formato{{Vcodec: "avc1", Acodec: "mp4a", Ext: "mp4", Height: 720}, {Vcodec: "avc1", Acodec: "mp4a", Ext: "mp4", Height: 360}}})
+	vermelhas := func() (n int) {
+		for _, l := range a.quadro(100, 40) {
+			if strings.Contains(pinta(l), RD) {
+				n++
+			}
+		}
+		return n
+	}
+	if n := vermelhas(); n != 2 {
+		t.Fatal("red video rows", n)
+	}
+	a.aba = 2
+	var texto []string
+	for _, o := range a.opcoes() {
+		if a.faltaPara(o) == "" {
+			texto = append(texto, o.palavras[0])
+		}
+	}
+	if strings.Join(texto, " ") != "tr tr tr info desc comentarios" {
+		t.Fatal("work without ffmpeg:", texto)
+	}
+	a.aba = 0
+	a.desenhar()
+	y := 0
+	for _, b := range a.botoes {
+		if b.k == "op:1" {
+			y = b.y0
+			a.clique(b.x0+5, b.y0)
+			break
+		}
+	}
+	if y == 0 || a.fase != "falta" || a.falta != "ffmpeg" || a.sel[0] != 1 {
+		t.Fatal("one click on a red row must ask", y, a.fase, a.falta, a.sel)
+	}
+	a.tecla("\r") // too soon: the same Enter that got here
+	if a.instalando != "" {
+		t.Fatal("installed without an answer")
+	}
+	a.desenhar()
+	if !slices.ContainsFunc(a.botoes, func(b area) bool { return b.k == "\r" && b.y1 > b.y0 }) {
+		t.Fatal("no button to click")
+	}
+	if a.tecla("\x1b"); a.fase != "escolha" || a.sel[0] != 1 || len(a.tarefas) != 0 {
+		t.Fatal("no must go back to the picker", a.fase)
+	}
+	os.WriteFile(filepath.Join(BIN, exeDe("ffmpeg")), nil, 0o755)
+	if a.verProgs(); vermelhas() != 0 {
+		t.Fatal("still red with ffmpeg there")
+	}
+	if explicar("Sign in to confirm you’re not a bot. Use --cookies") != TXT[CFG.Lingua]["robo"] {
+		t.Fatal("bot check")
+	}
+}

@@ -489,8 +489,11 @@ func TestFerramentas(t *testing.T) {
 		t.Fatal("must delete every tool and keep other files")
 	}
 	teclar("\x1b", "colar:https://x.com/1", "\r")
-	if a.fase != "input" || a.texto == "" || !strings.Contains(a.aviso, "yt-dlp") {
-		t.Fatal("a missing tool must be reported and the link kept", a.fase, a.aviso)
+	if a.fase != "falta" || a.falta != "yt-dlp" {
+		t.Fatal("a missing tool must be offered", a.fase, a.falta)
+	}
+	if teclar("\x1b"); a.fase != "input" || a.texto == "" {
+		t.Fatal("saying no must keep the link", a.fase, a.texto)
 	}
 	a.fase, a.instalando = "ferramentas", "deno"
 	criar()

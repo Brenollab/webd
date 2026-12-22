@@ -348,3 +348,58 @@ func TestTipoReal(t *testing.T) {
 		})
 	}
 }
+
+// a missing tool: no goes back, yes installs it and does what was asked. In a scratch bin.
+func faltaReal(t *testing.T, link string, meio, resto []passo) *App {
+	bin, _ := filepath.Abs("bin")
+	dir := preparar(t)
+	t.Setenv("PATH", "")
+	os.CopyFS(filepath.Join(BIN, "yt-dlp_win"), os.DirFS(filepath.Join(bin, "yt-dlp_win")))
+	CFG.Pasta = filepath.Join(dir, "saida")
+	a := novoApp()
+	pergunta := func(a *App) bool { return a.fase == "falta" && time.Since(a.abriuT) > 500*time.Millisecond }
+	passos := append([]passo{{func(a *App) bool { return a.fase == "input" }, []string{"colar:" + link, "\r"}, ""}}, meio...)
+	passos = append(passos, passo{pergunta, []string{"\r"}, ""}, passo{func(a *App) bool { return strings.HasSuffix(a.passo, "%") }, nil, "x"})
+	passos = append(passos, resto...)
+	inicio := time.Now()
+	loopTela(a, func(espera time.Duration) ([]string, bool) {
+		time.Sleep(espera)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if time.Since(inicio) > 100*time.Second {
+			t.Fatalf("stuck, %d steps left: %s %s %q %q %q", len(passos), a.fase, a.falta, a.passo, a.aviso, a.erro)
+		}
+		if !passos[0].quando(a) {
+			return nil, true
+		}
+		p := passos[0]
+		passos = passos[1:]
+		if p.quadro != "" {
+			for _, l := range a.quadro(90, 30)[5:] {
+				t.Log(plano(l))
+			}
+		}
+		return p.teclas, true
+	}, false)
+	return a
+}
+
+func TestFaltaFFmpeg(t *testing.T) {
+	abriu := func(a *App) bool { return a.fase == "escolha" && time.Since(a.abriuT) > 500*time.Millisecond }
+	faltaReal(t, "https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy", []passo{
+		{abriu, []string{"\r"}, "red"},
+		{func(a *App) bool { return a.fase == "falta" }, []string{"\x1b"}, "question"},
+		{abriu, []string{"\r"}, ""},
+	}, []passo{{func(a *App) bool { return a.fase == "pronto" }, []string{"\x03"}, "done"}})
+	if m, _ := filepath.Glob(filepath.Join(CFG.Pasta, "*.mp3")); len(m) != 1 {
+		t.Fatal("no mp3")
+	}
+}
+
+func TestFaltaGaleria(t *testing.T) {
+	a := faltaReal(t, "https://i.redd.it/8kvhqh2a4nz51.jpg", nil,
+		[]passo{{func(a *App) bool { return a.fase == "escolha" }, []string{"\x03"}, "gallery"}})
+	if a.info.Type != "galeria" {
+		t.Fatal(a.info)
+	}
+}

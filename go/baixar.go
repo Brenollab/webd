@@ -354,6 +354,9 @@ func limparVelhos() {
 
 // explicar swaps yt-dlp's long sign-in error for what to do about it.
 func explicar(erro string) string {
+	if strings.Contains(erro, "not a bot") {
+		return t("robo")
+	}
 	if strings.Contains(erro, "confirm you") || strings.Contains(erro, "--cookies") {
 		return t("pede_login")
 	}
@@ -549,11 +552,7 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 
 func baixar(urls []string, s Spec, pasta string, jobs int) bool {
 	pasta = ou(pasta, CFG.Pasta)
-	progs := []string{"yt-dlp", "ffmpeg"}
-	if s.Tipo == "galeria" {
-		progs = []string{"gallery-dl"}
-	}
-	if !garantir(progs...) {
+	if !garantir(precisa(s)...) {
 		return false
 	}
 	os.MkdirAll(pasta, 0o755)

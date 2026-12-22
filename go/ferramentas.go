@@ -46,6 +46,24 @@ const (
 // deno solves YouTube's JavaScript challenges: only used when the fast path is refused
 var PROGS = []string{"yt-dlp", "ffmpeg", "gallery-dl", "deno"}
 
+// precisa: the tools a download can't do without.
+func precisa(s Spec) []string {
+	switch s.Tipo {
+	case "galeria":
+		return []string{"gallery-dl"}
+	case "info", "desc", "comentarios": // plain text
+		return []string{"yt-dlp"}
+	case "tr":
+		if !s.ComVideo {
+			return []string{"yt-dlp"}
+		}
+	}
+	return []string{"yt-dlp", "ffmpeg"}
+}
+
+// PESO_MB: rough size of each download, to say before asking.
+var PESO_MB = map[string]int{"yt-dlp": 23, "ffmpeg": 200, "gallery-dl": 21, "deno": 42}
+
 // SAIDA receives the install messages; the tools screen swaps it to show them in its own rows.
 var SAIDA io.Writer = os.Stdout
 
@@ -56,6 +74,12 @@ var DELE = map[string][]string{
 	"ffmpeg":     {"ffmpeg.exe", "ffmpeg", "ffprobe.exe", "ffprobe", "ffmpeg_download.zip", "ffmpeg_download.tar.xz", "tar.tmp"},
 	"gallery-dl": {"gallery-dl.exe", "gallery-dl"},
 	"deno":       {"deno.exe", "deno", "deno_download.zip"},
+}
+
+func init() {
+	if !WIN {
+		PESO_MB["yt-dlp"], PESO_MB["ffmpeg"] = 40, 62
+	}
 }
 
 func exeDe(prog string) string {
