@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -71,7 +72,18 @@ func cli(args []string) int {
 	if len(erros) > 0 {
 		return 2
 	}
-	if baixar(urls, s, pasta, jobs) {
+	var spot []string
+	urls = slices.DeleteFunc(urls, func(u string) bool {
+		if ehSpotify(u) {
+			spot = append(spot, u)
+			return true
+		}
+		return false
+	})
+	if len(spot) > 0 && !spotifyCLI(spot, s, pasta) {
+		return 1
+	}
+	if len(urls) == 0 || baixar(urls, s, pasta, jobs) {
 		return 0
 	}
 	return 1

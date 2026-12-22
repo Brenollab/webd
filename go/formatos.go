@@ -106,7 +106,8 @@ func flagsLegenda() []string {
 // Spec is what the format words ask for.
 type Spec struct {
 	Tipo, Ext, Codec, FPS, Abr, Nav, Fmt, Palavras, Trf string
-	Nome, Temp                                          string // chosen title; folder for half-written files
+	Nome, Temp                                          string      // chosen title; folder for half-written files
+	Tags                                                [][2]string // what the file says inside, over the site's
 	Altura, N                                           int
 	Mods                                                map[string]bool
 	ComVideo                                            bool
@@ -363,6 +364,12 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	}
 	if s.Nome != "" { // changes the title itself, so the file name and the tags follow
 		extra = append(extra, "--replace-in-metadata", "title", `(?s)\A.*\Z`, strings.ReplaceAll(s.Nome, `\`, `\\`))
+	}
+	for _, tg := range s.Tags {
+		if campo := "meta_" + tg[0]; tg[1] != "" { // made from the title, then replaced: a literal would need escaping
+			extra = append(extra, "--parse-metadata", "title:%("+campo+")s",
+				"--replace-in-metadata", campo, `(?s)\A.*\Z`, strings.ReplaceAll(tg[1], `\`, `\\`))
+		}
 	}
 	yt := ou(achar("yt-dlp"), "yt-dlp")
 	pl := "--no-playlist"

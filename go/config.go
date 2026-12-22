@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const VERSAO = "2.5"
+const VERSAO = "2.6-beta"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
 var ROOT, BIN, CONFIG, HIST, CACHE, LOG string
@@ -52,6 +52,7 @@ type Config struct {
 	KbpsPadrao          int    `json:"kbps_padrao"`
 	Juntos              int    `json:"downloads_juntos"`
 	LimiteVelocidade    int    `json:"limite_mb_por_segundo"`
+	Spotify             bool   `json:"spotify_beta"`
 }
 
 func padrao() Config {

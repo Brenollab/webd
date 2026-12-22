@@ -75,6 +75,17 @@ What needs a tool you removed (ffmpeg, gallery-dl…) is red: pick it and webd o
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
 Click one to select it, `x` cancels the selected one, `Esc` cancels them all. A file with the same name is never lost: the new one gets a `(2)`.
 
+### Spotify (beta)
+
+Only in the beta. Turn it on in `^p`, audio, "Spotify (beta)", and paste a song, album, artist or playlist link: the
+whole list downloads at once, into a folder with its name. webd does not touch Spotify's audio, which is locked. It reads
+the name, artist and length on the public page and looks for the same recording on YouTube, then SoundCloud (2 seconds of
+tolerance; covers, remixes and live versions are refused). What isn't surely the same song is listed at the end instead of
+downloaded, and `t` retries only the missing ones. Sending the playlist again gets only what is new.
+
+Limits: Spotify's page shows the first 100 songs of a playlist, private playlists don't open, and YouTube may stop
+answering for a while after many songs.
+
 ```
 webd LINK                     best video (mp4)
 webd LINK mp3 320k            format by words

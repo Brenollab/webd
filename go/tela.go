@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -52,7 +53,9 @@ var TXT_TELA = map[string]map[string]string{
 		"falta_tit":  "falta o {x}", "falta_q": "isso precisa dele. baixar agora (~{mb} MB) e continuar?",
 		"falta_vai": "baixando o {x}, depois segue sozinho", "falta_sim": "↵ baixar o {x}", "falta_nao": "agora não", "sem": "sem {x}",
 		"videos": "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
-		"demora": "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
+		"musicas": "músicas: {n}", "procurando": "procurando", "faltaram": "tentar de novo as que faltaram",
+		"so_spotify": "mande os links do Spotify separados dos outros",
+		"demora":     "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
 		"geral": "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
 		"arquivo_repetido:copia": "guardar os dois", "arquivo_repetido:troca": "substituir",
 		"aba_do_link:auto": "conforme o link", "aba_do_link:video": "vídeo", "aba_do_link:audio": "áudio", "audio_padrao:audio": "original",
@@ -87,7 +90,9 @@ var TXT_TELA = map[string]map[string]string{
 		"falta_tit":  "{x} is missing", "falta_q": "this needs it. download it now (~{mb} MB) and go on?",
 		"falta_vai": "downloading {x}, then it goes on by itself", "falta_sim": "↵ download {x}", "falta_nao": "not now", "sem": "no {x}",
 		"videos": "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
-		"demora": "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
+		"musicas": "songs: {n}", "procurando": "searching", "faltaram": "retry the missing ones",
+		"so_spotify": "send Spotify links apart from the others",
+		"demora":     "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
 		"geral": "general", "video": "video", "audio": "audio", "rede": "network",
 		"arquivo_repetido:copia": "keep both", "arquivo_repetido:troca": "replace",
 		"aba_do_link:auto": "by the link", "aba_do_link:video": "video", "aba_do_link:audio": "audio", "audio_padrao:audio": "original",
@@ -177,6 +182,7 @@ var AJUSTES = [][]ajuste{{
 	{"audio_padrao", "formato padrão", "default format"},
 	{"kbps_padrao", "kbps padrão", "default kbps"},
 	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
+	{"spotify_beta", "Spotify (beta)", "Spotify (beta)"},
 }, {
 	{"downloads_juntos", "downloads ao mesmo tempo", "downloads at the same time"},
 	{"partes_paralelas", "partes baixadas em paralelo", "parallel fragments"},
@@ -195,7 +201,7 @@ func abasAjustes() []string {
 // NOME_LINGUA follows the order of OPCOES["lingua"].
 var NOME_LINGUA = []string{"English", "Português"}
 
-var PLATAFORMAS = [][2]string{{"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
+var PLATAFORMAS = [][2]string{{"spotify.com", "Spotify"}, {"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
 	{"x.com", "X / Twitter"}, {"twitter.com", "X / Twitter"}, {"instagram.com", "Instagram"},
 	{"threads.net", "Threads"}, {"threads.com", "Threads"}, {"tiktok.com", "TikTok"},
 	{"vimeo.com", "Vimeo"}, {"twitch.tv", "Twitch"}, {"reddit.com", "Reddit"},
@@ -336,6 +342,7 @@ type Info struct {
 	PlaylistCount int               `json:"playlist_count"`
 	Entries       []json.RawMessage `json:"entries"`
 	Formats       []formato         `json:"formats"`
+	faixas        []faixa           // songs of a Spotify link
 }
 
 func nada(c string) bool { return c == "" || c == "none" }
@@ -350,6 +357,7 @@ type progTela struct {
 	rot, titulo, conv string
 	parte, arqs       int
 	umaParte          bool // audio: one stream, then the conversion
+	busca             bool // looking for the song on other sites
 	ult               float64
 	dados             *progresso
 }
@@ -363,6 +371,7 @@ type tarefa struct {
 	rodando, terminou bool
 	cancelada         bool
 	res               resultado
+	faixa             *faixa
 }
 
 type resTela struct {
@@ -380,6 +389,8 @@ type App struct {
 	sel                      [3]int
 	kbps                     int // audio quality picked, 0 for the best
 	playlist, erroGaleria    bool
+	mexeu                    bool // moved in the download list: it stops following the song being downloaded
+	refaz                    bool // "try again" repeats the downloads that failed, not the probe
 	saindo, fim              bool
 	proc                     *os.Process
 	gen                      int
@@ -636,6 +647,10 @@ func ou2(a, b float64) float64 {
 // Workers: called with a.mu held; their goroutines lock it themselves.
 
 func (a *App) sondar() {
+	if ehSpotify(a.urls[0]) {
+		a.sondarSpotify(nil, "")
+		return
+	}
 	gen, link := a.gen, a.urls[0]
 	a.fase, a.aviso = "probe", ""
 	a.apagarInfo()
@@ -847,6 +862,8 @@ func (a *App) abas() []int {
 	switch {
 	case a.info != nil && a.info.Type == "galeria":
 		return []int{2}
+	case a.info != nil && a.info.faixas != nil:
+		return []int{1}
 	case a.soSom():
 		return []int{1, 2}
 	}
@@ -897,7 +914,11 @@ func (a *App) baixar(spec Spec, rotulo string) {
 			return
 		}
 	}
-	if a.playlist || (a.info != nil && a.info.Type == "playlist") {
+	var faixas []faixa
+	if a.info != nil {
+		faixas = a.info.faixas
+	}
+	if a.playlist || (a.info != nil && a.info.Type == "playlist" && faixas == nil) {
 		spec.Mods["playlist"] = true
 	}
 	// reuse the probe only where it is safe: one plain video or audio download
@@ -910,8 +931,15 @@ func (a *App) baixar(spec Spec, rotulo string) {
 	}
 	if a.ativas() == 0 {
 		a.tarefas = nil // a new batch
+		ytBarrado.Store(false)
+	}
+	for _, f := range faixas {
+		a.porFaixa(f, spec, rotulo)
 	}
 	for i, u := range a.urls {
+		if faixas != nil {
+			break
+		}
 		tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: u, umaParte: spec.Tipo == "audio"}}
 		if i == 0 && a.info != nil && a.info.Title != "" {
 			tf.prog.titulo = ou(spec.Nome, a.info.Title)
@@ -929,7 +957,108 @@ func (a *App) baixar(spec Spec, rotulo string) {
 		a.fimT.Add(1)
 		go a.rodar(tf, CFG.Pasta, a.vagas)
 	}
-	a.fase, a.selT = "baixando", len(a.tarefas)-1
+	a.fase, a.selT, a.mexeu = "baixando", len(a.tarefas)-1, false
+}
+
+// porFaixa queues one song of a Spotify link.
+func (a *App) porFaixa(f faixa, spec Spec, rotulo string) {
+	if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
+		return x.url == f.url && x.prog.rot == rotulo && x.faixa != nil && x.faixa.pasta == f.pasta
+	}) {
+		return // twice in the list, or already there
+	}
+	spec.Temp = pastaTemp(f.url, rotulo+"|"+spec.Nome+"|"+f.pasta)
+	a.tarefas = append(a.tarefas, &tarefa{url: f.url, faixa: &f, spec: spec,
+		prog: progTela{rot: rotulo, titulo: ou(spec.Nome, f.nome()), umaParte: true}})
+	marcar(f.url, "fila", "")
+	a.fimT.Add(1)
+	go a.rodar(a.tarefas[len(a.tarefas)-1], CFG.Pasta, a.vagas)
+}
+
+// refazer runs again only what failed.
+func (a *App) refazer() {
+	velhas := a.tarefas
+	a.tarefas = nil
+	ytBarrado.Store(false)
+	for _, tf := range velhas {
+		if tf.faixa != nil && !tf.res.ok {
+			a.porFaixa(*tf.faixa, tf.spec, tf.prog.rot)
+		}
+	}
+	a.fase, a.selT, a.mexeu = "baixando", 0, false
+}
+
+func (a *App) faltaram() bool {
+	return slices.ContainsFunc(a.tarefas, func(tf *tarefa) bool { return tf.faixa != nil && tf.terminou && !tf.res.ok })
+}
+
+// sondarSpotify reads the links and opens the picker; with a spec (typed words) it goes straight on.
+func (a *App) sondarSpotify(spec *Spec, rotulo string) {
+	gen, links := a.gen, slices.Clone(a.urls)
+	a.fase, a.aviso = "probe", ""
+	a.apagarInfo()
+	cb := func(ev string, dado any) {
+		p, ok := dado.(*os.Process)
+		if !ok {
+			return
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		switch {
+		case ev == "fim" && a.proc == p:
+			a.proc = nil
+		case ev == "proc" && gen != a.gen:
+			matarArvore(p)
+		case ev == "proc":
+			a.proc = p
+		}
+	}
+	go func() {
+		var info Info
+		var err error
+		for i, l := range links {
+			var x Info
+			var fs []faixa
+			if x, fs, err = lerSpotify(l); err != nil || a.genAtual() != gen {
+				break
+			}
+			fs = append(info.faixas, fs...)
+			if i > 0 {
+				x.Title, x.Uploader, x.Type = info.Title, info.Uploader, "playlist"
+				x.Duration += info.Duration
+				x.PlaylistCount = len(fs)
+			}
+			info = x
+			info.faixas = fs
+		}
+		if err == nil && len(info.faixas) == 1 { // one song: say right away whether it was found
+			f := &info.faixas[0]
+			if c, e := f.procurar(FONTES[0], CFG.NavegadorCookies, cb); c != nil {
+				f.achado = c
+			} else if c, _ := f.procurar(FONTES[1], CFG.NavegadorCookies, cb); c == nil {
+				err = errors.New(f.nome() + ": " + ou(e, t("sp_nao_achei")))
+			}
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if gen != a.gen {
+			return
+		}
+		if err != nil {
+			a.mostrarErro(err.Error(), false)
+			marcar(links[0], "erro", a.erro)
+			return
+		}
+		marcar(links[0], "ok", "")
+		if spec != nil {
+			a.voltar(true) // the screen to be on if a tool is missing and the answer is no
+			a.texto += " " + rotulo
+			a.info = &info
+			a.baixar(*spec, rotulo)
+			return
+		}
+		a.escolher(info)
+	}()
 }
 
 func (a *App) ativas() int {
@@ -946,7 +1075,13 @@ func (a *App) ativas() int {
 func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 	defer a.fimT.Done()
 	vagas <- struct{}{}
-	defer func() { <-vagas }()
+	comeco := time.Now()
+	defer func() {
+		if tf.faixa != nil && tf.faixa.n > 0 && time.Since(comeco) > time.Second {
+			time.Sleep(PAUSA) // a list goes easy on the site: this slot rests before the next song
+		}
+		<-vagas
+	}()
 	if tf.spec.Tipo == "tr" {
 		a.umaTr.Lock()
 		defer a.umaTr.Unlock()
@@ -973,6 +1108,8 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 			if tf.proc == dado.(*os.Process) {
 				tf.proc = nil
 			}
+		case "busca":
+			pr.busca = dado.(bool)
 		case "titulo":
 			pr.titulo, pr.parte, pr.ult, pr.dados, pr.conv = dado.(string), 0, 0, nil, ""
 		case "progresso":
@@ -996,10 +1133,17 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 		}()
 		a.mu.Lock()
 		tf.rodando = !tf.cancelada
+		if i := slices.Index(a.tarefas, tf); i >= 0 && tf.faixa != nil && !a.mexeu {
+			a.selT = i
+		}
 		a.mu.Unlock()
 		if tf.rodando {
 			os.MkdirAll(pasta, 0o755)
-			r = executar(tf.spec, tf.url, pasta, true, cb, tf.info, cancelada)
+			if tf.faixa != nil {
+				r = baixarFaixa(*tf.faixa, tf.spec, pasta, true, cb, cancelada)
+			} else {
+				r = executar(tf.spec, tf.url, pasta, true, cb, tf.info, cancelada)
+			}
 		}
 	}()
 	if tf.info != "" {
@@ -1018,7 +1162,9 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 		return
 	}
 	tf.res, tf.terminou, tf.proc = r, true, nil
-	if r.ok {
+	if r.ok && tf.faixa != nil {
+		guardarHistorico(tf.faixa.de)
+	} else if r.ok {
 		guardarHistorico(tf.url)
 	}
 	if a.ativas() > 0 {
@@ -1038,7 +1184,18 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 // concluir shows how the batch ended.
 func (a *App) concluir() {
 	arq, erro, det, oks := CFG.Pasta, "", "", 0
+	var links, faltam []string
 	for _, tf := range a.tarefas {
+		if tf.faixa != nil {
+			if !tf.res.ok {
+				faltam = append(faltam, tf.faixa.nome())
+			}
+			if !slices.Contains(links, tf.faixa.de) {
+				links = append(links, tf.faixa.de)
+			}
+		} else {
+			links = append(links, tf.url)
+		}
 		if tf.res.ok {
 			oks++
 			if n := len(tf.res.arquivos); n > 0 {
@@ -1053,12 +1210,13 @@ func (a *App) concluir() {
 		}
 	}
 	if oks == 0 {
-		a.urls = nil // "try again" retries what failed, not the last link typed
-		for _, tf := range a.tarefas {
-			a.urls = append(a.urls, tf.url)
-		}
+		a.urls = links // "try again" retries what failed, not the last link typed
 		a.mostrarErro(erro, false)
+		a.refaz = len(faltam) > 0
 		return
+	}
+	if len(faltam) > 0 {
+		erro += ": " + strings.Join(faltam, ", ")
 	}
 	a.res, a.fase = resTela{oks, len(a.tarefas), arq, erro, det}, "pronto"
 }
@@ -1074,7 +1232,7 @@ var reCausa = regexp.MustCompile(`\s*\(caused by .*`)
 
 func (a *App) mostrarErro(msg string, galeria bool) {
 	msg = reCausa.ReplaceAllString(reErroSite.ReplaceAllString(msg, ""), "")
-	a.erro, a.erroGaleria, a.fase = msg, galeria, "erro"
+	a.erro, a.erroGaleria, a.refaz, a.fase = msg, galeria, false, "erro"
 }
 
 // cancelar stops the probe, or every download when they are on screen or webd is closing.
@@ -1280,7 +1438,15 @@ func (a *App) enviar() {
 		a.aviso = tx("ocupado")
 		return
 	}
-	if len(palavras) == 0 && achar("yt-dlp") == "" {
+	spot := slices.ContainsFunc(urls, ehSpotify)
+	if spot && (!CFG.Spotify || slices.ContainsFunc(urls, func(u string) bool { return !ehSpotify(u) })) {
+		a.aviso = tx("so_spotify")
+		if !CFG.Spotify {
+			a.aviso = t("sp_off")
+		}
+		return
+	}
+	if (spot || len(palavras) == 0) && achar("yt-dlp") == "" {
 		a.pedir("yt-dlp", a.enviar)
 		return
 	}
@@ -1293,6 +1459,14 @@ func (a *App) enviar() {
 			return
 		}
 		a.info = nil
+		if spot && spec.Tipo != "audio" {
+			a.aviso = t("sp_audio")
+			return
+		}
+		if spot {
+			a.sondarSpotify(&spec, strings.Join(palavras, " "))
+			return
+		}
 		a.baixar(spec, strings.Join(palavras, " "))
 	} else {
 		a.sondar()
@@ -1342,7 +1516,7 @@ func (a *App) clique(x, y int) bool {
 		return true
 	}
 	if n, ok := strings.CutPrefix(k, "tar:"); ok {
-		a.selT = atoi(n)
+		a.selT, a.mexeu = atoi(n), true
 		if a.fase == "input" {
 			a.verTarefas()
 			a.trocaT = time.Now()
@@ -1523,7 +1697,7 @@ func (a *App) tecla(k string) bool {
 			if k == "up" {
 				d = -1
 			}
-			a.selT = (a.selT + d + n) % n
+			a.selT, a.mexeu = (a.selT+d+n)%n, true
 		case "x", "X":
 			a.cancelarUma(a.selT)
 			if len(a.tarefas) == 0 {
@@ -1595,9 +1769,15 @@ func (a *App) tecla(k string) bool {
 			if a.umArquivo() {
 				abrirMidia(a.res.arq)
 			}
+		case "t", "T":
+			if a.faltaram() {
+				a.refazer()
+			}
 		}
 	case "erro":
 		switch {
+		case k == "\r" && a.refaz:
+			a.refazer()
 		case k == "\r":
 			a.gen++
 			a.sondar()
@@ -1703,6 +1883,9 @@ func (a *App) atalhos() []atalho {
 		h := []atalho{{"o", tx("abrir")}}
 		if a.umArquivo() {
 			h = append(h, atalho{"f", tx("abrir_arq")})
+		}
+		if a.faltaram() {
+			h = append(h, atalho{"t", tx("faltaram")})
 		}
 		return append(h, atalho{"^c", tx("sair")})
 	}
@@ -1858,7 +2041,13 @@ func (a *App) quadro(cols, rows int) []linha {
 			linhas = append(linhas, linha{{r.det, DM}})
 		}
 		if r.erro != "" {
-			linhas = append(linhas, linha{{"✗ " + corta(r.erro, min(cols-6, 70)), DM}})
+			ls := quebra("✗ "+r.erro, max(10, min(cols-4, 72)))
+			if len(ls) > 4 {
+				ls = append(ls[:3], corta(ls[3], larg(ls[3])-1))
+			}
+			for _, l := range ls {
+				linhas = append(linhas, linha{{l, DM}})
+			}
 		}
 		linhas = append(append(linhas, linha{}), botao(tx("outro"))...)
 	default:
@@ -1916,7 +2105,13 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 	}
 	esq = append(esq, linha{})
 	var meta string
-	if info.Type == "playlist" {
+	if info.faixas != nil && info.Type == "playlist" {
+		n := strconv.Itoa(len(info.faixas))
+		if info.PlaylistCount > len(info.faixas) { // the public page stops at 100
+			n = fmt.Sprintf("%s/%d", n, info.PlaylistCount)
+		}
+		meta = "▸ Spotify · " + tx("musicas", "n", n) + " · " + hmsTela(info.Duration)
+	} else if info.Type == "playlist" {
 		n := info.PlaylistCount
 		if n == 0 {
 			n = len(info.Entries)
@@ -2076,6 +2271,8 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 			st = "✗ " + ou(tf.res.erro, t("falhou"))
 		case !tf.rodando:
 			st = tx("na_fila")
+		case pr.busca:
+			st = gira + " " + tx("procurando")
 		case pr.processando():
 			k, st = lb, gira+" "+tx("processando")
 		case pr.arqs > 0:
@@ -2109,6 +2306,8 @@ func painelBaixando(tf *tarefa, cols int, gira string) []linha {
 	out := []linha{{{corta(pr.titulo, max(8, min(42, cols-larg(pr.rot)-7))) + " · " + pr.rot, DM}}, {}}
 	d := pr.dados
 	switch {
+	case pr.busca:
+		out = append(out, linha{{strings.Repeat("─", 30), DM}}, linha{}, linha{{gira + " ", ""}, {tx("procurando"), DM}})
 	case pr.processando():
 		msg := tx("processando")
 		if pr.conv != "" {

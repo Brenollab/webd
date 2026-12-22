@@ -403,3 +403,21 @@ func TestFaltaGaleria(t *testing.T) {
 		t.Fatal(a.info)
 	}
 }
+
+// Spotify's page and the search still answer the way webd reads them (no download)
+func TestSpotifyReal(t *testing.T) {
+	bin, _ := filepath.Abs("bin")
+	preparar(t)
+	BIN = bin
+	info, fs, err := lerSpotify("https://open.spotify.com/intl-pt/track/4cOdK2wGLETKBW3PvgPWqT?si=x")
+	if err != nil || len(fs) != 1 || info.Title != "Rick Astley - Never Gonna Give You Up" {
+		t.Fatal(info, fs, err)
+	}
+	if c, e := fs[0].procurar(FONTES[0], "", nil); c == nil || !strings.Contains(c.Canal, "Rick Astley") {
+		t.Fatal(c, e)
+	}
+	info, fs, err = lerSpotify("https://open.spotify.com/playlist/37i9dQZF1DX5Ejj0EkURtP")
+	if err != nil || len(fs) != MAX_SPOT || info.PlaylistCount <= MAX_SPOT { // it has 150
+		t.Fatal(info.PlaylistCount, len(fs), err)
+	}
+}
