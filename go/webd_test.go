@@ -24,6 +24,14 @@ func preparar(t *testing.T) string {
 	return dir
 }
 
+// fingirFerramentas: empty files are enough for achar; nothing runs them.
+func fingirFerramentas() {
+	os.MkdirAll(BIN, 0o755)
+	for _, p := range PROGS {
+		os.WriteFile(filepath.Join(BIN, exeDe(p)), nil, 0o755)
+	}
+}
+
 func spec(t *testing.T, txt string) Spec {
 	t.Helper()
 	s, erros := montar(strings.Fields(txt), "")
@@ -373,6 +381,7 @@ func TestMouse(t *testing.T) {
 // one click on a format selects it, two quick clicks download it
 func TestDuploClique(t *testing.T) {
 	preparar(t)
+	fingirFerramentas()
 	novo := func() *App {
 		a := novoApp()
 		a.vagas = nil // the download waits forever: no network
