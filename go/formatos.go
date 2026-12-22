@@ -17,14 +17,17 @@ var CODECS = map[string]string{"h264": "avc", "avc": "avc", "av1": "av01", "vp9"
 var FPS = map[string]string{"60fps": "[fps>=50]", "30fps": "[fps<=30]"}
 var NAVS = []string{"chrome", "edge", "firefox", "brave", "opera", "vivaldi", "chromium", "safari"}
 
-var VID_YT = []string{"mp4", "mkv", "webm", "mov", "avi", "flv", "gif"}
+var VID_YT = []string{"mp4", "mkv", "webm", "avi", "flv", "gif"}
 
 // ffmpeg-only formats: list of attempts, the first that works wins (copy, then re-encode)
-var VID_FF_ORDEM = []string{"ts", "m4v", "3gp", "wmv", "mpg", "ogv"}
+var VID_FF_ORDEM = []string{"mov", "ts", "m4v", "3gp", "wmv", "mpg", "ogv"}
+var X264 = []string{"-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac"}
 var VID_FF = map[string][][]string{
-	"ts":  {{"-c", "copy"}, {"-c:v", "libx264", "-c:a", "aac"}},
-	"m4v": {{"-c", "copy"}, {"-c:v", "libx264", "-c:a", "aac"}},
-	"3gp": {{"-c", "copy"}, {"-c:v", "libx264", "-c:a", "aac"}},
+	"mov": {{"-c", "copy", "-c:s", "mov_text"}, append(slices.Clone(X264), "-c:s", "mov_text")},
+	// the filter only takes H.264: any other picture would be copied into a file nothing plays
+	"ts":  {{"-c", "copy", "-bsf:v", "h264_mp4toannexb", "-sn"}, append(slices.Clone(X264), "-sn")},
+	"m4v": {{"-c", "copy", "-c:s", "mov_text"}, append(slices.Clone(X264), "-c:s", "mov_text")},
+	"3gp": {{"-c", "copy", "-sn"}, append(slices.Clone(X264), "-sn")},
 	"wmv": {{"-c:v", "wmv2", "-q:v", "2", "-c:a", "wmav2", "-b:a", "192k"}},
 	"mpg": {{"-c:v", "mpeg2video", "-q:v", "2", "-c:a", "mp2", "-b:a", "192k"}},
 	"ogv": {{"-c:v", "libtheora", "-q:v", "7", "-c:a", "libvorbis", "-q:a", "5"}},
@@ -92,8 +95,13 @@ var VOCAB = func() []string {
 	return out
 }()
 
-var SUB_FLAGS = []string{"--write-subs", "--write-auto-subs", "--sub-langs", "pt.*,en.*",
-	"--sleep-subtitles", "1", "--ignore-errors"}
+func flagsLegenda() []string {
+	l := "all,-live_chat"
+	if CFG.LegendaIdioma != "all" {
+		l = strings.ReplaceAll(CFG.LegendaIdioma, ",", ".*,") + ".*"
+	}
+	return []string{"--write-subs", "--write-auto-subs", "--sub-langs", l, "--sleep-subtitles", "1", "--ignore-errors"}
+}
 
 // Spec is what the format words ask for.
 type Spec struct {
@@ -200,10 +208,16 @@ func montar(tokens []string, fmtID string) (Spec, []string) {
 		if s.Ext == "" && s.Abr != "" {
 			s.Ext = "mp3"
 		}
+		if q := kbpsDe(s.Ext, CFG.KbpsPadrao); s.Abr == "" && q > 0 {
+			s.Abr = fmt.Sprintf("%dk", q)
+		}
 	default:
 		s.Ext = ou(extDe(vidYT), extDe(vidFF))
 		if s.Ext == "" && fmtID == "" {
 			s.Ext = CFG.VideoPadrao
+		}
+		if s.Altura == 0 && fmtID == "" && !s.Mods["melhor"] && !s.Mods["pior"] {
+			s.Altura = CFG.QualidadePadrao
 		}
 	}
 	if s.Tipo != "galeria" {
@@ -272,14 +286,6 @@ func seletor(s Spec) string {
 	if s.Mods["pior"] {
 		return "worst*[ext=mp4]/worst*"
 	}
-	alt := s.Altura
-	if alt == 0 && s.Ext == "gif" {
-		alt = 480
-	}
-	h := ""
-	if alt > 0 {
-		h = fmt.Sprintf("[height<=%d]", alt)
-	}
 	vc := ""
 	if s.Codec != "" {
 		vc = "[vcodec~=" + s.Codec + "]"
@@ -288,9 +294,9 @@ func seletor(s Spec) string {
 	if s.Mods["hdr"] {
 		ex += "[dynamic_range!=SDR]"
 	}
-	degraus := []string{"bv" + h + vc + ex + "+ba", "bv" + h + "+ba", "b" + h, "b"}
+	degraus := []string{"bv" + vc + ex + "+ba", "bv+ba", "b"}
 	if s.Ext == "webm" {
-		degraus = append([]string{"bv" + h + vc + ex + "[ext=webm]+ba[ext=webm]"}, degraus...)
+		degraus = append([]string{"bv" + vc + ex + "[ext=webm]+ba[ext=webm]"}, degraus...)
 	}
 	var out []string
 	for _, d := range degraus {
@@ -300,6 +306,29 @@ func seletor(s Spec) string {
 	}
 	return strings.Join(out, "/")
 }
+
+// ordem: what yt-dlp must prefer. res counts the shorter side, so 1080 is also right for vertical video.
+func ordem(s Spec) string {
+	alt := s.Altura
+	if alt == 0 && s.Ext == "gif" {
+		alt = 480
+	}
+	var o []string
+	if alt > 0 {
+		o = append(o, fmt.Sprintf("res:%d", alt))
+	}
+	if querH264(s.Ext) { // same resolution: the codecs every player opens
+		o = append([]string{ou(strings.Join(o, ""), "res")}, "vcodec:h264", "fps", "acodec:aac")
+	}
+	return strings.Join(o, ",")
+}
+
+func querH264(ext string) bool {
+	return tem(VID_FF, ext) || slices.Contains([]string{"mp4", "flv", "avi"}, ext)
+}
+
+// VP9: a real-time encode, only for sites that have no webm.
+const VP9 = "VideoConvertor:-c:v libvpx-vp9 -deadline realtime -cpu-used 5 -row-mt 1 -crf 32 -b:v 0 -c:a libopus"
 
 // failures worth one more try with deno solving YouTube's JavaScript challenges
 var RETENTAR = regexp.MustCompile(`(?i)challenge|javascript|js runtime|signature|nsig|` +
@@ -340,10 +369,15 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	if plist {
 		pl = "--yes-playlist"
 	}
+	partes := CFG.PartesParalelas
+	if n := CFG.LimiteVelocidade; n > 0 { // yt-dlp limits each fragment, not their sum
+		partes = 1
+		extra = append(extra, "--limit-rate", fmt.Sprintf("%dM", n))
+	}
 	c := []string{yt, "--no-warnings", "--color", "never", pl, "-o", saida,
 		"--progress", "--newline", "--progress-template", PROGRESSO,
 		"--print", "video:@T%(title)s", "--print", "after_move:@F%(filepath)s",
-		"--no-simulate", "--concurrent-fragments", strconv.Itoa(CFG.PartesParalelas),
+		"--no-simulate", "--concurrent-fragments", strconv.Itoa(partes),
 		"--cache-dir", filepath.Join(CACHE, "yt-dlp")}
 	c = append(c, extra...)
 	if rapido {
@@ -364,7 +398,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	case tipo == "capa":
 		c = append(c, "--write-thumbnail", "--skip-download", "--convert-thumbnails", ext)
 	case tipo == "legenda":
-		c = append(append(c, "--skip-download"), SUB_FLAGS...)
+		c = append(append(c, "--skip-download"), flagsLegenda()...)
 		if ext != "" {
 			c = append(c, "--convert-subs", ext)
 		}
@@ -377,7 +411,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		c = append(c, "--skip-download", "--write-comments", "--write-info-json",
 			"--extractor-args", "youtube:max_comments=1000")
 	case tipo == "tr" && !s.ComVideo:
-		c = append(append(c, "--skip-download"), SUB_FLAGS...)
+		c = append(append(c, "--skip-download"), flagsLegenda()...)
 		c = append(c, "--sub-format", "json3")
 	case tipo == "audio":
 		if a, ok := AUD_YT[ext]; ok {
@@ -393,35 +427,35 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 			c = append(c, "-f", ou(s.Fmt, "ba/b"))
 			if ext != "" {
 				conv = &conversao{ext, AUD_FF[ext]}
+			} else {
+				c = append(c, "-x") // some sites only have the video: take its sound out, as it is
 			}
 		}
 	default:
 		c = append(c, "-f", seletor(s))
-		if slices.Contains([]string{"mp4", "mov", "flv", "avi"}, ext) && s.Fmt == "" {
-			// same resolution: prefer H.264/AAC, which every player opens
-			c = append(c, "-S", "res,fps,vcodec:h264,acodec:aac")
+		if o := ordem(s); o != "" && s.Fmt == "" {
+			c = append(c, "-S", o)
 		}
 		switch {
 		case tipo == "tr":
-			c = append(append(c, SUB_FLAGS...), "--sub-format", "json3", "--merge-output-format", ext)
+			c = append(append(c, flagsLegenda()...), "--sub-format", "json3", "--merge-output-format", ext)
 		case tem(VID_FF, ext):
-			c = append(c, "-S", "res,fps,vcodec:h264,acodec:aac", "--merge-output-format", "mkv")
+			c = append(c, "--merge-output-format", "mkv")
 			conv = &conversao{ext, VID_FF[ext]}
 		case ext == "gif":
 			c = append(c, "--recode-video", "gif", "--postprocessor-args", "VideoConvertor:-an")
 		case ext != "":
-			c = append(c, "--merge-output-format", ext)
-			if ext != "webm" {
-				c = append(c, "--remux-video", ext)
+			if ext == "webm" {
+				c = append(c, "--merge-output-format", "webm/mkv", "--recode-video", ext, "--postprocessor-args", VP9)
+			} else {
+				c = append(c, "--merge-output-format", ext, "--remux-video", ext)
 			}
 			if s.Abr != "" && tipo == "video" { // the picture is copied, only the sound is encoded again
-				enc := "aac"
+				enc, antes := "aac", "FFmpegVideoRemuxer"
 				if ext == "webm" {
-					enc = "libopus"
-				} else {
-					c = append(c, "--use-postprocessor", "FFmpegVideoRemuxer:preferedformat="+ext)
+					enc, antes = "libopus", "FFmpegVideoConvertor"
 				}
-				c = append(c, "--use-postprocessor", "FFmpegCopyStream",
+				c = append(c, "--use-postprocessor", antes+":preferedformat="+ext, "--use-postprocessor", "FFmpegCopyStream",
 					"--postprocessor-args", "CopyStream:-c:a "+enc+" -b:a "+s.Abr)
 			}
 		}
@@ -435,7 +469,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		c = append(c, "--embed-metadata", "--embed-chapters")
 	}
 	if m["+legenda"] && tipo == "video" {
-		c = append(append(c, SUB_FLAGS...), "--embed-subs")
+		c = append(append(c, flagsLegenda()...), "--embed-subs")
 	}
 	if m["+capa"] {
 		c = append(c, "--embed-thumbnail", "--embed-metadata")
@@ -460,4 +494,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 
 var reURL = regexp.MustCompile(`^[\w-]+(\.[\w-]+)+/`)
 
-func ehURL(x string) bool { return strings.Contains(x, "://") || reURL.MatchString(x) }
+// ehURL: never something starting with "-", which yt-dlp would take as an option.
+func ehURL(x string) bool {
+	return !strings.HasPrefix(x, "-") && (strings.Contains(x, "://") || reURL.MatchString(x))
+}

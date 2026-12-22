@@ -118,13 +118,26 @@ func abrirSolto(nome string, args ...string) {
 	}
 }
 
-func abrirPasta(arq, pasta string) {
-	if st, err := os.Stat(arq); err == nil && !st.IsDir() {
-		abrirSolto("explorer", "/select,", arq)
-	} else {
-		abrirSolto("explorer", pasta)
+// explorer takes a comma as the end of a path unless it is quoted, which Go only does for spaces.
+func explorer(antes, alvo string) {
+	for _, fl := range []uint32{0x01000000, 0} { // CREATE_BREAKAWAY_FROM_JOB; an outer job may forbid it
+		c := exec.Command("explorer")
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: fl, CmdLine: `explorer ` + antes + `"` + alvo + `"`}
+		if c.Start() == nil {
+			return
+		}
 	}
 }
+
+func abrirPasta(arq, pasta string) {
+	if st, err := os.Stat(arq); err == nil && !st.IsDir() {
+		explorer("/select,", arq)
+	} else {
+		explorer("", pasta)
+	}
+}
+
+func abrirMidia(arq string) { explorer("", arq) }
 
 func abrirArquivo(arq string) { abrirSolto("notepad", arq) }
 

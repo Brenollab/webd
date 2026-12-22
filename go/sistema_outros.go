@@ -103,6 +103,7 @@ func abrir(alvo string) {
 
 func abrirPasta(_, pasta string) { abrir(pasta) }
 func abrirArquivo(arq string)    { abrir(arq) }
+func abrirMidia(arq string)      { abrir(arq) }
 
 // Setup is Windows only: install.sh does it on Linux.
 func ehSetup(string, []string) bool { return false }

@@ -180,7 +180,7 @@ func (a *App) painelFerramentas(cols int, gira string) []linha {
 		}
 		itens = append(itens, [2]string{padDir(PROGS[i], 11) + padDir(corta(ou(f.local, "—"), 11), 12) + size, est})
 	}
-	out := caixaLista(2, itens, a.selF, cols)
+	out := caixaLista(a.abaAj, itens, a.selF, cols)
 	if a.aviso != "" {
 		out = append(out, linha{})
 		for _, l := range quebra(simplificar(a.aviso), max(10, min(cols-6, 62))) {

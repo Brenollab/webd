@@ -2,13 +2,15 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,12 +36,16 @@ func matarTodos() {
 	}
 }
 
-func rodarFilho(c *exec.Cmd) error {
+func rodarFilho(c *exec.Cmd, cb evento) error {
 	if err := c.Start(); err != nil {
 		return err
 	}
 	registrar(c.Process)
 	defer soltar(c.Process)
+	if cb != nil { // so a cancel can stop it
+		cb("proc", c.Process)
+		defer cb("fim", c.Process)
+	}
 	return c.Wait()
 }
 
@@ -154,6 +160,9 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 	if s.Nav != "" {
 		cmd = append(cmd, "--cookies-from-browser", s.Nav)
 	}
+	if n := CFG.LimiteVelocidade; n > 0 {
+		cmd = append(cmd, "--limit-rate", fmt.Sprintf("%dM", n))
+	}
 	extras := [][2]string{{"zip", "--zip"}, {"cbz", "--cbz"}, {"meta", "--write-metadata"},
 		{"refazer", "--no-skip"}}
 	for _, e := range extras {
@@ -205,6 +214,17 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, cancelado func() bool) resultado {
 	inicio := time.Now().Add(-2 * time.Second)
 	var r resultado
+	if cancelado == nil {
+		cancelado = func() bool { return false }
+	}
+	// a single download is finished apart and only then handed over: yt-dlp would take an old file with
+	// the same name (another quality, another video) as this one, already done
+	destino, aparte := pasta, s.Temp != "" && !s.Mods["playlist"] && s.Tipo != "galeria" && s.Tipo != "tr"
+	if aparte {
+		pasta = filepath.Join(s.Temp, "pronto")
+		os.RemoveAll(pasta)
+		os.MkdirAll(pasta, 0o755)
+	}
 	if s.Tipo == "galeria" {
 		r = rodarGaleria(s, url, pasta, quieto, cb)
 	} else {
@@ -227,9 +247,15 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			cmd, conv = cmdYtdlp(s, url, pasta, j.info, j.rapido)
 			r = rodarYtdlp(cmd, quieto, cb)
 			// cached media links expire, so any failure there retries fresh
-			if r.ok || (cancelado != nil && cancelado()) || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
+			if r.ok || len(r.arquivos) > 0 || cancelado() || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
 				break
 			}
+		}
+		if len(r.arquivos) > 0 && !cancelado() { // one private video must not fail the rest of a playlist
+			if r.ok || !s.Mods["playlist"] {
+				r.erro = ""
+			}
+			r.ok = true
 		}
 		if r.ok && conv != nil {
 			if cb != nil {
@@ -237,7 +263,7 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			}
 			var novos []string
 			for _, a := range r.arquivos {
-				if n := converter(a, conv.ext, conv.tentativas, s.Abr, quieto || cb != nil); n != "" {
+				if n := converter(a, conv.ext, conv.tentativas, s.Abr, quieto, cb); n != "" {
 					novos = append(novos, n)
 				} else {
 					r.ok, r.erro = false, t("convertendo", "x", conv.ext)+" "+t("falhou")
@@ -248,9 +274,78 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 		if r.ok && s.Tipo == "tr" && converterTranscricoes(s.Trf, pasta, inicio) == 0 {
 			r.ok, r.erro = false, ou(r.erro, t("sem_legenda"))
 		}
+		if r.ok && aparte && !cancelado() {
+			if r.arquivos, r.erro = entregar(pasta, destino); r.erro != "" || len(r.arquivos) == 0 {
+				r.ok = false
+				r.erro = ou(r.erro, t(map[bool]string{true: "sem_legenda", false: "nao_tem"}[s.Tipo == "legenda"]))
+			}
+		}
 	}
 	r.erro = explicar(r.erro)
 	return r
+}
+
+var travaEntrega sync.Mutex // two downloads must not pick the same free name
+
+// entregar moves what a download made to its folder. An older file with the same name stays, unless
+// the settings say to replace it.
+func entregar(de, para string) (feitos []string, erro string) {
+	travaEntrega.Lock()
+	defer travaEntrega.Unlock()
+	itens, _ := os.ReadDir(de)
+	for _, it := range itens {
+		alvo := filepath.Join(para, it.Name())
+		ext := filepath.Ext(alvo)
+		for i := 2; CFG.Repetido == "copia" && existe(alvo); i++ {
+			alvo = filepath.Join(para, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(it.Name(), ext), i, ext))
+		}
+		if err := mover(filepath.Join(de, it.Name()), alvo); err != nil {
+			erro = err.Error()
+			continue
+		}
+		feitos = append(feitos, alvo)
+	}
+	return
+}
+
+// mover: a rename, or a copy when the folder is on another drive.
+func mover(de, para string) error {
+	if os.Rename(de, para) == nil {
+		return nil
+	}
+	src, err := os.Open(de)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	dst, err := os.Create(para)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	if e := dst.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		os.Remove(para)
+	}
+	return err // the caller deletes the temporary folder
+}
+
+// pastaTemp: where the pieces of one download wait; the same request finds them again and resumes.
+func pastaTemp(url, pedido string) string {
+	soma := sha256.Sum256([]byte(url + "|" + pedido))
+	return filepath.Join(CACHE, "parcial", hex.EncodeToString(soma[:6]))
+}
+
+// limparVelhos drops the pieces of failed downloads nobody resumed in a week.
+func limparVelhos() {
+	itens, _ := os.ReadDir(filepath.Join(CACHE, "parcial"))
+	for _, it := range itens {
+		if i, err := it.Info(); err == nil && time.Since(i.ModTime()) > 7*24*time.Hour {
+			os.RemoveAll(filepath.Join(CACHE, "parcial", it.Name()))
+		}
+	}
 }
 
 // explicar swaps yt-dlp's long sign-in error for what to do about it.
@@ -261,12 +356,12 @@ func explicar(erro string) string {
 	return erro
 }
 
-func converter(arq, ext string, tentativas [][]string, abr string, quieto bool) string {
+func converter(arq, ext string, tentativas [][]string, abr string, quieto bool, cb evento) string {
 	if strings.EqualFold(filepath.Ext(arq), "."+ext) || !existe(arq) {
 		return arq
 	}
 	dst := strings.TrimSuffix(arq, filepath.Ext(arq)) + "." + ext
-	if !quieto {
+	if !quieto && cb == nil {
 		fmt.Printf("\r    %s%s%s\033[K", DM, t("convertendo", "x", ext), R)
 	}
 	for _, args := range tentativas {
@@ -278,13 +373,13 @@ func converter(arq, ext string, tentativas [][]string, abr string, quieto bool) 
 					break
 				}
 			}
-			if slices.Equal(args, []string{"-c", "copy"}) {
+			if args[0] == "-c" { // copy
 				args = append(args, "-c:a", "aac")
 			}
 			args = append(args, "-b:a", abr)
 		}
 		c := comando(achar("ffmpeg"), append(append([]string{"-y", "-v", "error", "-i", arq}, args...), dst)...)
-		if rodarFilho(c) == nil {
+		if rodarFilho(c, cb) == nil {
 			os.Remove(arq)
 			return dst
 		}
@@ -415,7 +510,13 @@ func falha(msg string)    { fmt.Printf("\r    %s✗ %s%s\033[K\n", RD, msg, R) }
 var travaSaida sync.Mutex
 
 func baixarUm(s Spec, url, pasta string, quieto bool) bool {
+	if s.Tipo != "galeria" {
+		s.Temp = pastaTemp(url, s.Palavras+"|"+s.Fmt+"|"+pasta)
+	}
 	r := executar(s, url, pasta, quieto, nil, "", nil)
+	if r.ok && s.Temp != "" {
+		os.RemoveAll(s.Temp)
+	}
 	marcarFim(url, r)
 	nome := ou(r.titulo, url)
 	if len(r.arquivos) > 0 {
@@ -430,6 +531,9 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 		fmt.Printf("  %s✗%s %s  %s%s%s\n", RD, R, url, DM, r.erro, R)
 	case r.ok:
 		okLinha(nome)
+		if r.erro != "" { // part of a playlist
+			falha(r.erro)
+		}
 	default:
 		if r.titulo == "" {
 			fmt.Printf("  %s%s%s\n", BD, url, R)

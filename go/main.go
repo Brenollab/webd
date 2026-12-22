@@ -35,6 +35,9 @@ func cli(args []string) int {
 		switch {
 		case a == "-o" && i+1 < len(args):
 			pasta, i = expandir(args[i+1]), i+1
+			if abs, err := filepath.Abs(pasta); err == nil { // "-o ." is the folder the user is in
+				pasta = abs
+			}
 		case a == "-j" && i+1 < len(args) && reDig.MatchString(args[i+1]):
 			jobs, i = max(1, atoi(args[i+1])), i+1
 		case a == "-f" && i+1 < len(args):
@@ -157,6 +160,7 @@ func main() {
 	carregarConfig()
 	ligarCores()
 	prenderFilhos()
+	limparVelhos()
 
 	// Ctrl+C in the command line, or the window closing: log the links that did not finish.
 	// Windows gives a closing console a few seconds; the job then kills the children.

@@ -4,8 +4,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -20,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
@@ -52,6 +51,12 @@ var TXT_TELA = map[string]map[string]string{
 		"tudo_dia":   "tudo em dia",
 		"falta_aqui": "falta o {x}: instale em ^p, ferramentas",
 		"videos":     "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
+		"demora": "converte: demora", "so_som": "aqui só tem som", "formato": "formato", "abrir_arq": "abrir arquivo",
+		"geral": "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
+		"arquivo_repetido:copia": "guardar os dois", "arquivo_repetido:troca": "substituir",
+		"aba_inicial:video": "vídeo", "aba_inicial:audio": "áudio", "audio_padrao:audio": "original",
+		"qualidade_padrao:0": "melhor", "kbps_padrao:0": "melhor", "limite_mb_por_segundo:0": "sem limite",
+		"idioma_legenda:pt,en": "pt + en", "idioma_legenda:all": "todos",
 	},
 	"en": {
 		"tagline": "paste. pick. done.",
@@ -80,6 +85,12 @@ var TXT_TELA = map[string]map[string]string{
 		"tudo_dia":   "everything is up to date",
 		"falta_aqui": "{x} is missing: install it in ^p, tools",
 		"videos":     "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
+		"demora": "converts: slow", "so_som": "sound only here", "formato": "format", "abrir_arq": "open file",
+		"geral": "general", "video": "video", "audio": "audio", "rede": "network",
+		"arquivo_repetido:copia": "keep both", "arquivo_repetido:troca": "replace",
+		"aba_inicial:video": "video", "aba_inicial:audio": "audio", "audio_padrao:audio": "original",
+		"qualidade_padrao:0": "best", "kbps_padrao:0": "best", "limite_mb_por_segundo:0": "no limit",
+		"idioma_legenda:pt,en": "pt + en", "idioma_legenda:all": "all",
 	},
 }
 
@@ -143,24 +154,41 @@ var EXTRAS = []extra{
 
 type ajuste struct{ chave, pt, en string }
 
-var AJUSTES = []ajuste{
+// AJUSTES: the rows of each settings tab.
+var AJUSTES = [][]ajuste{{
 	{"pasta", "pasta de download", "download folder"},
-	{"video_padrao", "formato de vídeo padrão", "default video format"},
-	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
-	{"video_capitulos_e_tags", "capítulos e tags no vídeo", "chapters and tags in video"},
-	{"modo_rapido", "modo rápido (YouTube)", "fast mode (YouTube)"},
-	{"partes_paralelas", "partes baixadas em paralelo", "parallel fragments"},
-	{"navegador_cookies", "login pelo navegador", "sign in via browser"},
-	{"tirar_patrocinio", "cortar patrocínio", "cut sponsor segments"},
-	{"legenda_embutida", "legenda embutida no vídeo", "subtitles inside the video"},
-	{"guardar_historico", "guardar histórico de links", "keep link history"},
+	{"arquivo_repetido", "arquivo com o mesmo nome", "file with the same name"},
+	{"aba_inicial", "aba que abre primeiro", "tab that opens first"},
+	{"baixar_direto", "baixar sem perguntar", "download without asking"},
 	{"duplo_clique", "duplo clique baixa", "double click downloads"},
-}
+	{"som_ao_terminar", "som ao terminar", "sound when done"},
+	{"abrir_pasta_ao_terminar", "abrir a pasta ao terminar", "open the folder when done"},
+	{"guardar_historico", "guardar histórico de links", "keep link history"},
+}, {
+	{"video_padrao", "formato padrão", "default format"},
+	{"qualidade_padrao", "qualidade padrão", "default quality"},
+	{"legenda_embutida", "legenda embutida no vídeo", "subtitles inside the video"},
+	{"idioma_legenda", "idioma das legendas", "subtitle language"},
+	{"video_capitulos_e_tags", "capítulos e tags no vídeo", "chapters and tags in video"},
+	{"tirar_patrocinio", "cortar patrocínio", "cut sponsor segments"},
+}, {
+	{"audio_padrao", "formato padrão", "default format"},
+	{"kbps_padrao", "kbps padrão", "default kbps"},
+	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
+}, {
+	{"downloads_juntos", "downloads ao mesmo tempo", "downloads at the same time"},
+	{"partes_paralelas", "partes baixadas em paralelo", "parallel fragments"},
+	{"limite_mb_por_segundo", "limite de velocidade, por download", "speed limit, per download"},
+	{"modo_rapido", "modo rápido (YouTube)", "fast mode (YouTube)"},
+	{"navegador_cookies", "login pelo navegador", "sign in via browser"},
+}}
 
-// ABAS_AJ: the settings tabs, each one a phase of its own.
+// ABAS_AJ: the settings phases; "ajustes" is one tab per group of AJUSTES.
 var ABAS_AJ = []string{"ajustes", "idioma", "ferramentas"}
 
-func abasAjustes() []string { return []string{tx("ajustes"), tx("lingua"), tx("ferramentas")} }
+func abasAjustes() []string {
+	return []string{tx("geral"), tx("video"), tx("audio"), tx("rede"), tx("lingua"), tx("ferramentas")}
+}
 
 // NOME_LINGUA follows the order of OPCOES["lingua"].
 var NOME_LINGUA = []string{"English", "Português"}
@@ -283,6 +311,8 @@ type formato struct {
 	Vcodec         string  `json:"vcodec"`
 	Ext            string  `json:"ext"`
 	Height         float64 `json:"height"`
+	Width          float64 `json:"width"`
+	Fps            float64 `json:"fps"`
 	Abr            float64 `json:"abr"`
 	Tbr            float64 `json:"tbr"`
 	Filesize       float64 `json:"filesize"`
@@ -295,6 +325,7 @@ type Info struct {
 	Title         string            `json:"title"`
 	Duration      float64           `json:"duration"`
 	Uploader      string            `json:"uploader"`
+	Thumbnail     string            `json:"thumbnail"`
 	Type          string            `json:"_type"`
 	PlaylistCount int               `json:"playlist_count"`
 	Entries       []json.RawMessage `json:"entries"`
@@ -328,8 +359,6 @@ type tarefa struct {
 	res               resultado
 }
 
-const JUNTOS = 3 // downloads at the same time; the others wait in line
-
 type resTela struct {
 	ok, n          int
 	arq, erro, det string // det: format, quality and real size
@@ -340,7 +369,8 @@ type App struct {
 	fase, texto, aviso, erro string
 	urls                     []string
 	info                     *Info
-	aba, extV, selAj, histI  int
+	aba, extV, histI         int
+	abaAj, selAj             int // settings: tab and row
 	sel                      [3]int
 	kbps                     int // audio quality picked, 0 for the best
 	playlist, erroGaleria    bool
@@ -366,6 +396,7 @@ type App struct {
 	trocaT                   time.Time // last click that changed the screen
 	hs                       []atalho  // shortcuts drawn, clickable too
 	rodape                   int       // row of quadro where they start
+	linT, iniT, nT           int       // download list: row of quadro where it starts, first one shown, how many
 	selI                     int
 	ferrs                    []ferramenta
 	selF                     int
@@ -381,7 +412,7 @@ type area struct {
 }
 
 func novoApp() *App {
-	a := &App{fase: "input", histI: -1, t0: time.Now(), clip: areaTransf(), vagas: make(chan struct{}, JUNTOS)}
+	a := &App{fase: "input", histI: -1, t0: time.Now(), clip: areaTransf(), kbps: CFG.KbpsPadrao, vagas: make(chan struct{}, CFG.Juntos)}
 	for r := range LOGO {
 		for c := range []rune(LOGO[r]) {
 			a.atrasos[r] = append(a.atrasos[r], float64((r*31+c*17)*7919%450)/1000)
@@ -424,13 +455,10 @@ func (a *App) opcoes() []opcao {
 	if a.info != nil {
 		dur = a.info.Duration
 	}
+	soUm := !a.playlist && len(a.urls) < 2 // the sizes are of the first video only
 	switch a.aba {
 	case 0:
 		ext := VIDEOS[a.extV]
-		var fmts []formato
-		if a.info != nil {
-			fmts = a.info.Formats
-		}
 		kbps, sufixo := a.kbps, ""
 		if ext == "gif" { // no sound
 			kbps = 0
@@ -442,55 +470,36 @@ func (a *App) opcoes() []opcao {
 		if kbps > 0 {
 			tamA, sufixo = float64(kbps)*125*dur, fmt.Sprintf(" · %dk", kbps)
 		}
-		var alturas []int
-		melhorDe := map[int]formato{}
-		// same pick as the download: yt-dlp favors sized formats, then these codecs
-		codecs := []string{"avc", "vp", "av01"}
-		if ext == "mkv" || ext == "webm" {
-			codecs = map[string][]string{"mkv": {"av01", "vp", "avc"}, "webm": {"vp", "av01", "avc"}}[ext]
-		}
-		nota := func(f formato) float64 {
-			n := f.Tbr
-			if ou2(f.Filesize, f.FilesizeApprox) > 0 {
-				n += 1e7
-			}
-			if i := slices.IndexFunc(codecs, func(c string) bool { return strings.HasPrefix(f.Vcodec, c) }); i >= 0 {
-				n += float64(3-i) * 1e6
-			}
-			return n
-		}
-		for _, f := range fmts {
-			h := int(f.Height)
-			if nada(f.Vcodec) || h == 0 {
-				continue
-			}
-			b, ok := melhorDe[h]
-			if !ok {
-				alturas = append(alturas, h)
-			}
-			if !ok || nota(f) > nota(b) {
-				melhorDe[h] = f
-			}
-		}
-		sort.Sort(sort.Reverse(sort.IntSlice(alturas)))
-		var ops []opcao
-		for _, h := range alturas[:min(8, len(alturas))] {
-			b := melhorDe[h]
-			t := ou2(ou2(b.Filesize, b.FilesizeApprox), b.Tbr*125*dur) // kbit/s to bytes
-			if t > 0 && nada(b.Acodec) {
+		linhaV := func(rot string, alt int, f formato) opcao {
+			o := opcao{ico: "▶", rot: rot + " · " + ext + sufixo, palavras: []string{ext}, alt: alt, kbps: kbps}
+			t := ou2(ou2(f.Filesize, f.FilesizeApprox), f.Tbr*a.pico(f.Height)*125*dur) // kbit/s to bytes
+			if t > 0 && f.Acodec == "none" {
 				t += tamA
 			}
-			rot := fmt.Sprintf("%dp · %s", h, ext) + sufixo
-			// re-encoded formats: the final size is unknown until it is done
-			if t > 0 && !slices.Contains([]string{"wmv", "mpg", "ogv", "gif"}, ext) {
-				rot += " · ~" + tam(t)
+			if f.Vcodec != "" && recodifica(ext, f) { // the final size is unknown until it is done
+				o.desc = tx("demora")
+			} else if t > 0 && soUm && f.Vcodec != "none" && !recodifica(ext, f) {
+				o.rot += " · ~" + tam(t)
 			}
-			ops = append(ops, opcao{ico: "▶", rot: rot, palavras: []string{ext}, alt: h, kbps: kbps})
+			return o
 		}
-		if len(ops) == 0 { // playlists and sites without a format list
-			ops = append(ops, opcao{ico: "▶", rot: tx("melhor") + " · " + ext + sufixo, palavras: []string{ext}, kbps: kbps})
-			for _, h := range []int{1080, 720, 480, 360} {
-				ops = append(ops, opcao{ico: "▶", rot: fmt.Sprintf("%dp · %s", h, ext) + sufixo, palavras: []string{ext}, alt: h, kbps: kbps})
+		alturas, melhorDe := a.resolucoes(ext)
+		var ops []opcao
+		for _, h := range alturas[:min(8, len(alturas))] {
+			ops = append(ops, linhaV(fmt.Sprintf("%dp", h), h, melhorDe[h]))
+		}
+		if len(ops) == 0 && a.info != nil && len(a.info.Formats) > 0 { // the site doesn't say the resolutions
+			ops = []opcao{linhaV(tx("melhor"), 0, a.info.Formats[len(a.info.Formats)-1])}
+			if a.soSom() {
+				ops[0].desc = tx("so_som")
+			}
+		} else if len(ops) == 0 { // a playlist
+			for _, h := range []int{0, 2160, 1440, 1080, 720, 480, 360} {
+				rot := tx("melhor")
+				if h > 0 {
+					rot = fmt.Sprintf("%dp", h)
+				}
+				ops = append(ops, linhaV(rot, h, formato{}))
 			}
 		}
 		return ops
@@ -500,7 +509,10 @@ func (a *App) opcoes() []opcao {
 			if q > 0 {
 				rot += fmt.Sprintf(" · %d kbps", q)
 			}
-			if t := tamAudio(ext, q, ba, dur); t > 0 {
+			if t := tamAudio(ext, q, ba, dur); t > 0 && soUm {
+				if CFG.AudioCapaETags && a.info.Thumbnail != "" && slices.Contains(CAPA_OK, ext) {
+					t += pesoCapa(ext, plataforma(a.urls[0]))
+				}
 				rot += " · ~" + tam(t)
 			}
 			return rot
@@ -520,6 +532,86 @@ func (a *App) opcoes() []opcao {
 		ops = append(ops, opcao{ico: "◆", rot: rot, palavras: e.palavras})
 	}
 	return ops
+}
+
+// pico: a stream without a size gives its peak rate, not the average. The same picture is often listed
+// with a size too, and that tells how far apart the two are; 1 when it isn't.
+func (a *App) pico(altura float64) float64 {
+	r := 0.0
+	for _, x := range a.info.Formats {
+		for _, y := range a.info.Formats {
+			if x.Height == altura && y.Height == altura && ou2(x.Filesize, x.FilesizeApprox) > 0 && ou2(y.Filesize, y.FilesizeApprox) == 0 &&
+				nada(x.Acodec) && x.Tbr < y.Tbr && len(y.Vcodec) > 2 && strings.HasPrefix(x.Vcodec, y.Vcodec[:2]) {
+				r = max(r, x.Tbr/y.Tbr) // the closest pair is the same picture
+			}
+		}
+	}
+	return ou2(r, 1)
+}
+
+func (a *App) soSom() bool {
+	return a.info != nil && len(a.info.Formats) > 0 &&
+		!slices.ContainsFunc(a.info.Formats, func(f formato) bool { return f.Vcodec != "none" })
+}
+
+// CODECS_H264: how yt-dlp ranks the picture for the formats that ask for H.264 first, worst to best.
+var CODECS_H264 = []*regexp.Regexp{regexp.MustCompile(`^av0?1`), regexp.MustCompile(`^vp0?9\.0?2`),
+	regexp.MustCompile(`^vp0?9`), regexp.MustCompile(`^([hx]265|he?vc?)`), regexp.MustCompile(`^([hx]264|avc)`)}
+
+// recodifica: this format can't just hold the site's picture, ffmpeg has to redo it.
+func recodifica(ext string, f formato) bool {
+	h264, hevc := CODECS_H264[4].MatchString(f.Vcodec), CODECS_H264[3].MatchString(f.Vcodec)
+	switch ext {
+	case "wmv", "mpg", "ogv", "gif":
+		return true
+	case "webm":
+		return f.Ext != "webm"
+	case "mov", "m4v", "3gp":
+		return !h264 && !hevc
+	case "ts":
+		return !h264
+	}
+	return false
+}
+
+// resolucoes: the heights the site has, best first, and the stream yt-dlp will pick for each (see
+// seletor and ordem). Its list comes sorted, so in a tie the last one wins.
+func (a *App) resolucoes(ext string) ([]int, map[int]formato) {
+	var alturas []int
+	melhorDe := map[int]formato{}
+	if a.info == nil {
+		return nil, nil
+	}
+	tem := func(ok func(f formato) bool) bool { return slices.ContainsFunc(a.info.Formats, ok) }
+	sepV := func(f formato) bool { return !nada(f.Vcodec) && nada(f.Acodec) }
+	sepA := func(f formato) bool { return nada(f.Vcodec) && !nada(f.Acodec) }
+	web := func(f formato) bool { return f.Ext == "webm" }
+	separados := tem(sepV) && tem(sepA)
+	soWebm := ext == "webm" && tem(func(f formato) bool { return sepV(f) && web(f) }) && tem(func(f formato) bool { return sepA(f) && web(f) })
+	nota := func(f formato) float64 {
+		if !querH264(ext) {
+			return 0
+		}
+		return float64(slices.IndexFunc(CODECS_H264, func(r *regexp.Regexp) bool { return r.MatchString(f.Vcodec) }))*1000 + f.Fps
+	}
+	for _, f := range a.info.Formats {
+		h := int(f.Height)
+		if f.Width > 0 { // vertical video: 1080x1920 is 1080p
+			h = int(min(f.Height, f.Width))
+		}
+		if nada(f.Vcodec) || h == 0 || (separados && !sepV(f)) || (soWebm && !web(f)) {
+			continue
+		}
+		b, ok := melhorDe[h]
+		if !ok {
+			alturas = append(alturas, h)
+		}
+		if !ok || nota(f) >= nota(b) {
+			melhorDe[h] = f
+		}
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(alturas)))
+	return alturas, melhorDe
 }
 
 func ou2(a, b float64) float64 {
@@ -598,9 +690,10 @@ func (a *App) sondar() {
 				f.Close()
 				a.infoArq = f.Name()
 			}
-			a.info, a.aba, a.sel, a.fase, a.nome = &inf, 0, [3]int{}, "escolha", ""
-			if i := slices.Index(VIDEOS, CFG.VideoPadrao); i >= 0 {
-				a.extV = i
+			a.info, a.fase, a.nome = &inf, "escolha", ""
+			a.preferidos()
+			if CFG.BaixarDireto {
+				a.tecla("\r")
 			}
 			return
 		}
@@ -620,6 +713,40 @@ func (a *App) sondar() {
 		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), true)
 		marcar(link, "erro", a.erro)
 	}()
+}
+
+// preferidos starts the picker on what the settings say.
+func (a *App) preferidos() {
+	a.sel, a.aba = [3]int{}, 0
+	a.extV = max(0, slices.Index(VIDEOS, CFG.VideoPadrao))
+	a.irPara(ou3(CFG.QualidadePadrao, 1<<20))
+	a.sel[1] = slices.Index(OPCOES["audio_padrao"], any(CFG.AudioPadrao)) // same order as the tab
+	if a.soSom() || CFG.AbaInicial == "audio" {
+		a.aba = 1
+	}
+}
+
+// irPara selects the best resolution up to alt; a.aba is 0.
+func (a *App) irPara(alt int) {
+	ops := a.opcoes()
+	a.sel[0] = max(0, slices.IndexFunc(ops, func(o opcao) bool { return (o.alt > 0 || alt >= 1<<20) && o.alt <= alt }))
+	if ops[0].alt > alt && ops[len(ops)-1].alt > alt {
+		a.sel[0] = len(ops) - 1
+	}
+}
+
+func ou3(a, b int) int {
+	if a > 0 {
+		return a
+	}
+	return b
+}
+
+// trocarExt changes the video container and keeps the resolution picked.
+func (a *App) trocarExt(i int) {
+	alt := a.opcoes()[a.sel[0]].alt
+	a.extV = (i + len(VIDEOS)) % len(VIDEOS)
+	a.irPara(ou3(alt, 1<<20))
 }
 
 func (a *App) baixar(spec Spec, rotulo string) {
@@ -647,8 +774,7 @@ func (a *App) baixar(spec Spec, rotulo string) {
 			tf.prog.titulo = ou(spec.Nome, a.info.Title)
 		}
 		if spec.Tipo != "galeria" {
-			soma := sha256.Sum256([]byte(u + "|" + rotulo + "|" + spec.Nome))
-			tf.spec.Temp = filepath.Join(CACHE, "parcial", hex.EncodeToString(soma[:6]))
+			tf.spec.Temp = pastaTemp(u, rotulo+"|"+spec.Nome)
 		}
 		if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
 			return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome
@@ -658,7 +784,7 @@ func (a *App) baixar(spec Spec, rotulo string) {
 		a.tarefas = append(a.tarefas, tf)
 		marcar(u, "fila", "")
 		a.fimT.Add(1)
-		go a.rodar(tf, CFG.Pasta)
+		go a.rodar(tf, CFG.Pasta, a.vagas)
 	}
 	a.fase, a.selT = "baixando", len(a.tarefas)-1
 }
@@ -674,10 +800,10 @@ func (a *App) ativas() int {
 }
 
 // rodar is the goroutine of one download.
-func (a *App) rodar(tf *tarefa, pasta string) {
+func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 	defer a.fimT.Done()
-	a.vagas <- struct{}{}
-	defer func() { <-a.vagas }()
+	vagas <- struct{}{}
+	defer func() { <-vagas }()
 	if tf.spec.Tipo == "tr" {
 		a.umaTr.Lock()
 		defer a.umaTr.Unlock()
@@ -752,7 +878,16 @@ func (a *App) rodar(tf *tarefa, pasta string) {
 	if r.ok {
 		guardarHistorico(tf.url)
 	}
-	if a.fase == "baixando" && a.ativas() == 0 {
+	if a.ativas() > 0 {
+		return
+	}
+	if CFG.AvisarFim {
+		os.Stdout.WriteString("\a")
+	}
+	if n := len(r.arquivos); CFG.AbrirFim && n > 0 {
+		abrirPasta(r.arquivos[n-1], pasta)
+	}
+	if a.fase == "baixando" {
 		a.concluir()
 	}
 }
@@ -769,6 +904,7 @@ func (a *App) concluir() {
 					det = semTam(tf.prog.rot) + " · " + tam(float64(st.Size()))
 				}
 			}
+			erro = ou(erro, tf.res.erro) // part of a playlist
 		} else if erro == "" {
 			erro = ou(tf.res.erro, t("falhou"))
 		}
@@ -856,9 +992,18 @@ func (a *App) valor(k string) string {
 		case x == "":
 			return tx("nenhum")
 		}
-		return x
 	}
-	return fmt.Sprint(v)
+	s := fmt.Sprint(v)
+	if nome := tx(k + ":" + s); nome != "" {
+		return nome
+	}
+	switch k {
+	case "qualidade_padrao":
+		return s + "p"
+	case "limite_mb_por_segundo":
+		return s + " MB/s"
+	}
+	return s
 }
 
 func (a *App) mudar(k string, passo int) {
@@ -877,19 +1022,25 @@ func (a *App) mudar(k string, passo int) {
 		i := slices.Index(ops, f.Interface())
 		f.Set(reflect.ValueOf(ops[((i+passo)%len(ops)+len(ops))%len(ops)]))
 	}
+	switch k {
+	case "kbps_padrao":
+		a.kbps = CFG.KbpsPadrao
+	case "downloads_juntos": // the ones already going keep their old line
+		a.vagas = make(chan struct{}, CFG.Juntos)
+	}
 	salvarConfig()
 }
 
 func (a *App) painelAjustes(cols int) []linha {
 	var itens [][2]string
-	for _, aj := range AJUSTES {
+	for _, aj := range AJUSTES[a.abaAj] {
 		rot := aj.pt
 		if CFG.Lingua != "pt" {
 			rot = aj.en
 		}
 		itens = append(itens, [2]string{rot, a.valor(aj.chave)})
 	}
-	out := caixaLista(0, itens, a.selAj, cols)
+	out := caixaLista(a.abaAj, itens, a.selAj, cols)
 	arq := CONFIG
 	if casa, _ := os.UserHomeDir(); casa != "" && strings.HasPrefix(arq, casa) {
 		arq = "~" + arq[len(casa):]
@@ -900,14 +1051,17 @@ func (a *App) painelAjustes(cols int) []linha {
 // caixaLista: the settings box, with its tabs on the top border and label/value rows.
 func caixaLista(aba int, itens [][2]string, sel, cols int) []linha {
 	pw := max(40, min(cols-4, 62))
-	iw := pw - 6
+	iw, sep := pw-6, "  "
+	if larg(strings.Join(abasAjustes(), sep))+7 > pw {
+		sep = " "
+	}
 	topo := linha{{"╭─ ", DM}}
 	for i, nome := range abasAjustes() {
 		est := DM
 		if i == aba {
 			est = BD
 		}
-		topo = append(topo, seg{nome, est}, seg{"  ", ""})
+		topo = append(topo, seg{nome, est}, seg{sep, ""})
 	}
 	out := []linha{append(topo, seg{strings.Repeat("─", max(0, pw-1-larg(plano(topo)))) + "╮", DM})}
 	for j, it := range itens {
@@ -932,11 +1086,14 @@ func (a *App) painelIdioma(cols int) []linha {
 		}
 		itens = append(itens, [2]string{NOME_LINGUA[i], usa})
 	}
-	return caixaLista(1, itens, a.selI, cols)
+	return caixaLista(a.abaAj, itens, a.selI, cols)
 }
 
 func (a *App) abrirAjustes(aba int) {
-	a.fase, a.aviso, a.confirma = ABAS_AJ[aba], "", ""
+	if a.abaAj != aba {
+		a.abaAj, a.selAj = aba, 0
+	}
+	a.fase, a.aviso, a.confirma = ABAS_AJ[max(0, aba-len(AJUSTES)+1)], "", ""
 	switch a.fase {
 	case "idioma":
 		a.selI = slices.Index(OPCOES["lingua"], any(CFG.Lingua))
@@ -962,6 +1119,7 @@ func (a *App) voltar(manter bool) {
 func (a *App) enviar() {
 	var urls, palavras []string
 	for _, p := range strings.Fields(a.texto) {
+		p = strings.Trim(p, `"'<>`)
 		if ehURL(p) {
 			urls = append(urls, p)
 		} else {
@@ -1035,6 +1193,18 @@ func (a *App) clique(x, y int) bool {
 		a.kbps = atoi(q) // "best" reads as 0
 		return true
 	}
+	if x, ok := strings.CutPrefix(k, "ext:"); ok {
+		a.trocarExt(slices.Index(VIDEOS, x))
+		return true
+	}
+	if n, ok := strings.CutPrefix(k, "tar:"); ok {
+		a.selT = atoi(n)
+		if a.fase == "input" {
+			a.verTarefas()
+			a.trocaT = time.Now()
+		}
+		return true
+	}
 	antes := a.fase
 	vivo := a.tecla(k)
 	if a.fase != antes {
@@ -1048,7 +1218,7 @@ func (a *App) selecionar(n int) {
 	switch {
 	case a.fase == "escolha" && n < len(a.opcoes()):
 		a.sel[a.aba] = n
-	case a.fase == "ajustes" && n < len(AJUSTES):
+	case a.fase == "ajustes" && n < len(AJUSTES[a.abaAj]):
 		a.selAj = n
 	case a.fase == "idioma" && n < len(NOME_LINGUA):
 		a.selI = n
@@ -1067,11 +1237,21 @@ func (a *App) tecla(k string) bool {
 		fmt.Sscanf(xy, "%d:%d", &x, &y)
 		return a.clique(x, y)
 	}
+	if r, ok := strings.CutPrefix(k, "roda:"); ok { // the wheel moves lists, never the text being typed
+		if slices.Contains([]string{"input", "pasta", "nome"}, a.fase) {
+			return true
+		}
+		k = r
+	}
 	a.cliqueT = time.Time{}
-	if i := slices.Index(ABAS_AJ, a.fase); i >= 0 {
+	if slices.Contains(ABAS_AJ, a.fase) {
+		n := len(abasAjustes())
 		switch k {
 		case "\t":
-			a.abrirAjustes((i + 1) % len(ABAS_AJ))
+			a.abrirAjustes((a.abaAj + 1) % n)
+			return true
+		case "stab":
+			a.abrirAjustes((a.abaAj + n - 1) % n)
 			return true
 		case "\x1b":
 			carregarConfig() // hand edits made meanwhile count too
@@ -1087,13 +1267,14 @@ func (a *App) tecla(k string) bool {
 			if k == "up" {
 				d = -1
 			}
-			a.selAj = (a.selAj + d + len(AJUSTES)) % len(AJUSTES)
+			n := len(AJUSTES[a.abaAj])
+			a.selAj = (a.selAj + d + n) % n
 		case "left", "right", "\r", " ":
 			p := 1
 			if k == "left" {
 				p = -1
 			}
-			a.mudar(AJUSTES[a.selAj].chave, p)
+			a.mudar(AJUSTES[a.abaAj][a.selAj].chave, p)
 		case "e", "E":
 			abrirArquivo(CONFIG)
 		}
@@ -1116,10 +1297,7 @@ func (a *App) tecla(k string) bool {
 			}
 			a.fase, a.texto = "escolha", ""
 		case k == "\x1b" && f == "input" && a.texto == "" && len(a.tarefas) > 0: // back to the running downloads
-			a.fase, a.aviso = "baixando", ""
-			if a.ativas() == 0 {
-				a.concluir()
-			}
+			a.verTarefas()
 		case k == "\r" && f == "pasta":
 			nova := expandir(a.texto)
 			if pastaProibida(nova) {
@@ -1145,8 +1323,8 @@ func (a *App) tecla(k string) bool {
 			a.texto = ""
 		case k == "\t" && f == "input" && a.texto == "":
 			a.clip = areaTransf() // what is copied now, not when the screen opened
-			if ehURL(a.clip) {
-				a.texto = a.clip
+			if soLinks(a.clip) {
+				a.texto = strings.Join(strings.Fields(a.clip), " ")
 			}
 		case (k == "up" || k == "down") && f == "input" && len(hist) > 0:
 			d := 1
@@ -1165,7 +1343,11 @@ func (a *App) tecla(k string) bool {
 			CFG.Lingua = map[string]string{"pt": "en", "en": "pt"}[CFG.Lingua]
 			salvarConfig()
 		case strings.HasPrefix(k, "colar:"):
-			a.texto += strings.Join(strings.Fields(k[6:]), " ")
+			cola := strings.Join(strings.Fields(k[6:]), " ")
+			if ehURL(cola) && a.texto != "" && !strings.HasSuffix(a.texto, " ") { // one more link, not the end of the last one
+				a.texto += " "
+			}
+			a.texto += cola
 			a.aviso = ""
 		case len([]rune(k)) == 1 && []rune(k)[0] >= ' ':
 			a.texto += k
@@ -1214,7 +1396,11 @@ func (a *App) tecla(k string) bool {
 			a.aba = (a.aba + d) % 3
 		case "\t":
 			if a.aba == 0 {
-				a.extV = (a.extV + 1) % len(VIDEOS)
+				a.trocarExt(a.extV + 1)
+			}
+		case "stab":
+			if a.aba == 0 {
+				a.trocarExt(a.extV - 1)
 			}
 		case "q", "Q":
 			if a.aba < 2 {
@@ -1231,9 +1417,7 @@ func (a *App) tecla(k string) bool {
 		case "\r":
 			o := ops[*s]
 			spec, _ := montar(o.palavras, "")
-			if o.alt > 0 {
-				spec.Altura = o.alt
-			}
+			spec.Altura, spec.Abr = o.alt, "" // what is on screen, not the defaults for typed words
 			if o.kbps > 0 {
 				spec.Abr = fmt.Sprintf("%dk", o.kbps)
 			}
@@ -1247,6 +1431,10 @@ func (a *App) tecla(k string) bool {
 			a.voltar(false)
 		case "o", "O":
 			abrirPasta(a.res.arq, CFG.Pasta)
+		case "f", "F":
+			if a.umArquivo() {
+				abrirMidia(a.res.arq)
+			}
 		}
 	case "erro":
 		switch {
@@ -1262,6 +1450,24 @@ func (a *App) tecla(k string) bool {
 		}
 	}
 	return true
+}
+
+func (a *App) verTarefas() {
+	a.fase, a.aviso = "baixando", ""
+	if a.ativas() == 0 {
+		a.concluir()
+	}
+}
+
+func (a *App) umArquivo() bool {
+	st, err := os.Stat(a.res.arq)
+	return a.res.n == 1 && err == nil && !st.IsDir()
+}
+
+// soLinks: the copied text is only links, not a page that has some.
+func soLinks(s string) bool {
+	p := strings.Fields(s)
+	return len(p) > 0 && !slices.ContainsFunc(p, func(x string) bool { return !ehURL(x) })
 }
 
 // podeNome: renaming makes sense for one item, not a playlist or several links.
@@ -1326,7 +1532,11 @@ func (a *App) atalhos() []atalho {
 		}
 		return append(h, atalho{"↵", tx("baixar")}, atalho{"esc", tx("voltar")})
 	case "pronto":
-		return []atalho{{"o", tx("abrir")}, {"^c", tx("sair")}}
+		h := []atalho{{"o", tx("abrir")}}
+		if a.umArquivo() {
+			h = append(h, atalho{"f", tx("abrir_arq")})
+		}
+		return append(h, atalho{"^c", tx("sair")})
 	}
 	h := []atalho{{"↵", tx("tentar")}}
 	if a.erroGaleria {
@@ -1403,6 +1613,7 @@ func (a *App) quadro(cols, rows int) []linha {
 	}
 	linhas = append(linhas, linha{}, linha{{tx("tagline"), ""}}, linha{{SITES, DM}}, linha{})
 
+	a.nT = 0
 	bw := max(14, min(64, cols-15))
 	switch f := a.fase; f {
 	case "input", "pasta", "nome":
@@ -1415,7 +1626,7 @@ func (a *App) quadro(cols, rows int) []linha {
 		linhas = append(linhas, caixa(tit, a.campo(bw-6, ph), bw, botao, false)...)
 		if a.aviso != "" {
 			linhas = append(linhas, linha{{"✗ " + a.aviso, DM}})
-		} else if f == "input" && ehURL(a.clip) && (a.texto == "" || a.texto == a.clip) {
+		} else if f == "input" && soLinks(a.clip) && (a.texto == "" || a.texto == a.clip) {
 			m := tx("clip")
 			if a.texto == a.clip {
 				m = tx("clip_ok")
@@ -1423,6 +1634,7 @@ func (a *App) quadro(cols, rows int) []linha {
 			linhas = append(linhas, linha{{m, DM}})
 		}
 		if f == "input" && len(a.tarefas) > 0 {
+			a.linT = len(linhas) + 1
 			linhas = append(append(linhas, linha{}), a.painelLista(cols, 4, gira, false)...)
 		}
 	case "probe":
@@ -1438,8 +1650,9 @@ func (a *App) quadro(cols, rows int) []linha {
 		linhas = append(linhas, a.painelEscolha(cols, rows)...)
 	case "baixando":
 		if len(a.tarefas) == 1 {
-			linhas = append(linhas, painelBaixando(a.tarefas[0], gira)...)
+			linhas = append(linhas, painelBaixando(a.tarefas[0], cols, gira)...)
 		} else {
+			a.linT = len(linhas)
 			linhas = append(linhas, a.painelLista(cols, max(3, min(10, rows-16)), gira, true)...)
 		}
 	case "pronto":
@@ -1496,6 +1709,9 @@ const MARGEM = "│  "
 
 // MARGEM_Q starts the row of audio qualities.
 const MARGEM_Q = "│ ♪ "
+
+// MARGEM_E starts the rows of video formats.
+const MARGEM_E = "│ ▪ "
 
 func (a *App) painelEscolha(cols, rows int) []linha {
 	info, ops := a.info, a.opcoes()
@@ -1556,6 +1772,9 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 	usado := 3 + larg(plano(abas)) + 1
 	dir := []linha{append(append(linha{{"╭─ ", DM}}, abas...), seg{" " + strings.Repeat("─", max(0, pw-usado-1)) + "╮", DM})}
 	vis := max(3, min(10, rows-18))
+	if a.aba == 0 { // room for the formats
+		vis = max(3, min(8, rows-21))
+	}
 	sel := a.sel[a.aba]
 	ini := max(0, min(sel-vis/2, len(ops)-vis))
 	a.iniOp = ini
@@ -1580,24 +1799,37 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		meio := strings.Repeat(" ", max(0, iw-larg(txt)-larg(desc)))
 		dir = append(dir, linha{{MARGEM, DM}, {txt, est}, {meio + desc + " " + seta + "│", DM}})
 	}
-	if a.aba < 2 {
-		tit := "├─ " + tx("kbps")
-		if k := taxaFonte(a.audioFonte(false)); k > 0 { // more than this only makes the file bigger
-			tit += fmt.Sprintf(" · original %.0f", k)
-		}
-		l := linha{{MARGEM_Q, DM}}
-		for i, q := range KBPS {
+	divisa := func(tit string) linha {
+		return linha{{"├─ " + tit + " " + strings.Repeat("─", max(0, pw-larg(tit)-5)) + "┤", DM}}
+	}
+	// a row of choices, the picked one inverted
+	escolhas := func(margem string, nomes []string, qual string) linha {
+		l := linha{{margem, DM}}
+		for i, x := range nomes {
 			if i > 0 {
 				l = append(l, seg{" ", ""})
 			}
 			est := DM
-			if q == a.kbps {
+			if x == qual {
 				est = INV
 			}
-			l = append(l, seg{nomeKbps(q), est})
+			l = append(l, seg{x, est})
 		}
-		dir = append(dir, linha{{tit + " " + strings.Repeat("─", max(0, pw-larg(tit)-2)) + "┤", DM}},
-			append(l, seg{strings.Repeat(" ", max(0, pw-1-larg(plano(l)))) + "│", DM}))
+		return append(l, seg{strings.Repeat(" ", max(0, pw-1-larg(plano(l)))) + "│", DM})
+	}
+	if a.aba == 0 {
+		dir = append(dir, divisa(tx("formato")), escolhas(MARGEM_E, VIDEOS[:9], VIDEOS[a.extV]), escolhas(MARGEM_E, VIDEOS[9:], VIDEOS[a.extV]))
+	}
+	if a.aba < 2 {
+		tit := tx("kbps")
+		if k := taxaFonte(a.audioFonte(false)); k > 0 { // more than this only makes the file bigger
+			tit += fmt.Sprintf(" · original %.0f", k)
+		}
+		var nomes []string
+		for _, q := range KBPS {
+			nomes = append(nomes, nomeKbps(q))
+		}
+		dir = append(dir, divisa(tit), escolhas(MARGEM_Q, nomes, nomeKbps(a.kbps)))
 	}
 	dir = append(dir, linha{{"╰" + strings.Repeat("─", pw-2) + "╯", DM}})
 
@@ -1635,6 +1867,7 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 	if marcada {
 		ini = max(0, min(a.selT-vis/2, n-vis))
 	}
+	a.iniT, a.nT = ini, min(n, vis)
 	var out []linha
 	for i := ini; i < min(n, ini+vis); i++ {
 		tf := a.tarefas[i]
@@ -1664,7 +1897,7 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 		if marcada && i == a.selT {
 			marca, est = "❯ ", BD
 		}
-		rot := corta(" · "+semTam(pr.rot), 23)
+		rot := corta(" · "+semTam(pr.rot), min(23, lt-6))
 		nome := corta(pr.titulo, max(4, lt-larg(rot))) + rot
 		out = append(out, linha{{marca, BD}, {padDir(nome, lt), est}, {"  ", ""}, {strings.Repeat("━", k), BD},
 			{strings.Repeat("─", lb-k), DM}, {"  ", ""}, {padDir(corta(simplificar(st), ls), ls), est}})
@@ -1675,9 +1908,9 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 	return out
 }
 
-func painelBaixando(tf *tarefa, gira string) []linha {
+func painelBaixando(tf *tarefa, cols int, gira string) []linha {
 	pr := tf.prog
-	out := []linha{{{corta(pr.titulo, 42) + " · " + pr.rot, DM}}, {}}
+	out := []linha{{{corta(pr.titulo, max(8, min(42, cols-larg(pr.rot)-7))) + " · " + pr.rot, DM}}, {}}
 	d := pr.dados
 	switch {
 	case pr.processando():
@@ -1750,10 +1983,16 @@ func (a *App) desenhar() {
 		}
 		pad := max(0, (cols-larg(plano(l)))/2)
 		x := pad + 1
-		naQ := false
+		naQ, naE := false, false
+		if i := r - topo - a.linT; i >= 0 && i < a.nT {
+			a.botoes = append(a.botoes, area{r + 1, r + 1, x, x + larg(plano(l)) - 1, fmt.Sprintf("tar:%d", a.iniT+i)})
+		}
 		for i, s := range l {
 			fim := x + larg(s.t) - 1
-			naQ = naQ || s.t == MARGEM_Q
+			naQ, naE = naQ || s.t == MARGEM_Q, naE || s.t == MARGEM_E
+			if naE && slices.Contains(VIDEOS, s.t) {
+				a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim, "ext:" + s.t})
+			}
 			if naQ && slices.ContainsFunc(KBPS, func(q int) bool { return s.t == nomeKbps(q) }) {
 				a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim, "kbps:" + s.t})
 			}
@@ -1791,7 +2030,7 @@ func (a *App) desenhar() {
 }
 
 var SEQ = map[string]string{"\x1b[A": "up", "\x1b[B": "down", "\x1b[C": "right", "\x1b[D": "left",
-	"\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left"}
+	"\x1b[Z": "stab", "\x1bOA": "up", "\x1bOB": "down", "\x1bOC": "right", "\x1bOD": "left"}
 
 // separar turns raw terminal input into keys; an unfinished sequence is returned as resto.
 func separar(s string) (ks []string, resto string) {
@@ -1815,10 +2054,10 @@ func separar(s string) (ks []string, resto string) {
 			switch {
 			case s[fim] == 'M' && b == 0:
 				ks = append(ks, fmt.Sprintf("clique:%d:%d", x, y))
-			case b == 64: // the wheel keeps scrolling lists, as it did before mouse mode
-				ks = append(ks, "up")
+			case b == 64:
+				ks = append(ks, "roda:up")
 			case b == 65:
-				ks = append(ks, "down")
+				ks = append(ks, "roda:down")
 			}
 			s = s[fim+1:]
 			continue
@@ -1837,8 +2076,11 @@ func separar(s string) (ks []string, resto string) {
 			s = s[j+1:]
 			continue
 		}
-		r := []rune(s)[0]
-		k := string(r)
+		if !utf8.FullRuneInString(s) { // a letter cut by the end of the read
+			return ks, s
+		}
+		_, n := utf8.DecodeRuneInString(s)
+		k := s[:n]
 		switch k {
 		case "\x7f":
 			k = "\x08"
@@ -1846,7 +2088,7 @@ func separar(s string) (ks []string, resto string) {
 			k = "\r"
 		}
 		ks = append(ks, k)
-		s = s[len(string(r)):]
+		s = s[n:]
 	}
 	return ks, ""
 }
@@ -1896,7 +2138,7 @@ func loopTela(a *App, proximas func(time.Duration) ([]string, bool), desenha boo
 		}
 		a.mu.Lock()
 		// a burst of keys into an empty box is a paste: a link goes straight to download
-		colou := a.fase == "input" && a.texto == "" && (len(ks) > 8 || (len(ks) > 0 && strings.HasPrefix(ks[0], "colar:")))
+		colou := a.fase == "input" && a.texto == "" && ((len(ks) > 8 && utf8.RuneCountInString(ks[0]) == 1) || (len(ks) > 0 && strings.HasPrefix(ks[0], "colar:")))
 		for _, k := range ks {
 			if colou && k == "\r" { // one link per line: keep them apart
 				a.texto += " "

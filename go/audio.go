@@ -23,6 +23,18 @@ var SEM_PERDA = map[string]float64{"wav": 1, "aiff": 1, "au": 1, "flac": 0.95, "
 var ENCODER = map[string]string{"mp3": "libmp3lame", "m4a": "aac", "aac": "aac", "opus": "libopus",
 	"ogg": "libvorbis", "vorbis": "libvorbis"}
 
+// pesoCapa: average bytes the cover adds, measured; ogg and opus store it as text, a third bigger.
+func pesoCapa(ext, site string) float64 {
+	kb := 60.0
+	if site == "YouTube" {
+		kb = 350
+	}
+	if ext == "ogg" || ext == "opus" {
+		kb *= 4.0 / 3
+	}
+	return kb * 1024
+}
+
 func nomeKbps(q int) string {
 	if q == 0 {
 		return tx("melhor")
@@ -56,7 +68,7 @@ func tamAudio(ext string, q int, f formato, dur float64) float64 {
 	switch {
 	case q > 0:
 	case ext == "" || ext == "mka" || slices.ContainsFunc(copia[ext], func(c string) bool { return strings.HasPrefix(f.Acodec, c) }):
-		if t := ou2(f.Filesize, f.FilesizeApprox); t > 0 && (ext == "" || nada(f.Vcodec)) {
+		if t := ou2(f.Filesize, f.FilesizeApprox); t > 0 && nada(f.Vcodec) {
 			return t
 		}
 		taxa = taxaFonte(f)

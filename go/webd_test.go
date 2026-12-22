@@ -82,7 +82,7 @@ func TestFormatos(t *testing.T) {
 		t.Fatal(c)
 	}
 	c, _ = cmdYtdlp(spec(t, "4k webm"), "https://x", "C:/tmp", "", true)
-	if !strings.HasPrefix(depois(c, "-f"), "bv[height<=2160][ext=webm]") {
+	if !strings.HasPrefix(depois(c, "-f"), "bv[ext=webm]+ba[ext=webm]") || depois(c, "-S") != "res:2160" {
 		t.Fatal(c)
 	}
 }
@@ -124,7 +124,7 @@ func TestAjustes(t *testing.T) {
 	}
 	var salvo map[string]any
 	b, _ = os.ReadFile(CONFIG)
-	if json.Unmarshal(b, &salvo) != nil || len(salvo) != 12 || salvo["historico"] != nil {
+	if json.Unmarshal(b, &salvo) != nil || len(salvo) != len(chaves()) || salvo["historico"] != nil {
 		t.Fatal(string(b)) // rewritten complete, history moved out
 	}
 	if h := lerHistorico(); len(h) != 1 || h[0] != "https://a.com/1" {
@@ -177,7 +177,7 @@ func TestTeclas(t *testing.T) {
 		t.Fatalf("%q %q", ks, resto)
 	}
 	ks, _ = separar("\x1b[<0;10;5M\x1b[<0;10;5m\x1b[<65;1;1M\x1b[<2;3;3M")
-	if !slices.Equal(ks, []string{"clique:10:5", "down"}) {
+	if !slices.Equal(ks, []string{"clique:10:5", "roda:down"}) {
 		t.Fatalf("mouse %q", ks)
 	}
 	if ks, resto = separar("\x1b[<0;1"); len(ks) != 0 || resto != "\x1b[<0;1" {
@@ -310,12 +310,20 @@ func TestMouse(t *testing.T) {
 		}
 		a.trocaT = time.Time{} // as if some time went by
 	}
-	row := func(chave string) string {
-		return fmt.Sprintf("op:%d", slices.IndexFunc(AJUSTES, func(j ajuste) bool { return j.chave == chave }))
+	row := func(chave string) string { // opens its tab first
+		for i, grupo := range AJUSTES {
+			if n := slices.IndexFunc(grupo, func(j ajuste) bool { return j.chave == chave }); n >= 0 {
+				if a.abaAj != i {
+					clicar(fmt.Sprintf("aba:%d", i), 1)
+				}
+				return fmt.Sprintf("op:%d", n)
+			}
+		}
+		return ""
 	}
 	clicar("\x10", 1) // ^p settings
 	clicar(row("tirar_patrocinio"), 1)
-	if a.fase != "ajustes" || CFG.TirarPatrocinio || AJUSTES[a.selAj].chave != "tirar_patrocinio" {
+	if a.fase != "ajustes" || CFG.TirarPatrocinio || AJUSTES[a.abaAj][a.selAj].chave != "tirar_patrocinio" {
 		t.Fatal("one click must only select", a.fase, a.selAj)
 	}
 	a.cliqueT = time.Time{}
@@ -328,13 +336,13 @@ func TestMouse(t *testing.T) {
 	if !CFG.DuploClique {
 		t.Fatal("couldn't turn the double click back on")
 	}
-	clicar("aba:1", 1)
+	clicar("aba:4", 1)
 	clicar("op:1", 2)
 	if a.fase != "idioma" || CFG.Lingua != "pt" {
 		t.Fatal("language", a.fase, CFG.Lingua)
 	}
 	clicar("op:0", 2)
-	clicar("aba:2", 1)
+	clicar("aba:5", 1)
 	clicar("op:3", 1) // deno
 	clicar("x", 3)    // an impatient click is not a yes
 	if !existe(deno) || a.confirma != "x" {
@@ -452,7 +460,7 @@ func TestFerramentas(t *testing.T) {
 		}
 	}
 	espera := func() { a.confirmaT = time.Time{} } // as if the question had been read
-	teclar("\x10", "\t", "\t") // ^p, last tab
+	teclar("\x10", "stab") // ^p, last tab
 	if a.fase != "ferramentas" {
 		t.Fatal("did not open", a.fase)
 	}
@@ -471,7 +479,7 @@ func TestFerramentas(t *testing.T) {
 	}
 	criar()
 	a.ferrT = time.Time{}
-	teclar("\t", "\t", "\t", "r")
+	teclar("\t", "\t", "\t", "\t", "\t", "\t", "r")
 	if !tem(exeDe("deno")) {
 		t.Fatal("deleted all without confirming")
 	}

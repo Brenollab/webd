@@ -45,8 +45,12 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
   its name (or run as `webd setup`) it copies itself, downloads the tools, sets PATH and registers the app.
 - `tela_ferramentas.go`: the tools screen. `instalar` writes its messages to `SAIDA`, which the screen
   swaps to show them in the tool's row; `DELE` lists the only files each uninstall may delete.
-- Each link is a `tarefa` with its own goroutine; `JUNTOS` run at once. Half-written files stay in
-  `cache/parcial/<hash>`, so canceling one download never touches another's.
+- Each link is a `tarefa` with its own goroutine; `downloads_juntos` run at once. Half-written files stay in
+  `cache/parcial/<hash>`, so canceling one download never touches another's. A single download is also
+  finished there and only then moved (`entregar`): yt-dlp takes an older file with the same name, in
+  another quality or from another video, as already downloaded. Leftovers older than a week are deleted.
+- `resolucoes` mirrors what `seletor` and `ordem` make yt-dlp pick, so the size on screen is the size of
+  that stream. Change one, change the other. `-S res:N` counts the shorter side: 1080 works for vertical video.
 - Keys: `golang.org/x/term` puts the console in raw mode with VT input (arrows arrive as
   `\x1b[A`, Ctrl+C as `\x03`); `separar()` turns that into keys. Bracketed paste keeps a
   multi-link paste whole. Mouse clicks arrive as SGR sequences (`\x1b[<0;x;yM`) and hit the
@@ -57,7 +61,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 
 ## Tests
 
-- `go test .`: formats, settings, log, keys, transcripts, SHA-256 check (offline, ~1 s).
+- `go test .`: formats, settings, log, keys, transcripts, SHA-256 check, size prediction, clicks and the
+  width of every screen (offline, ~2 s).
 - `go test -tags rede -run TestTelaReal -v`: the full-screen UI with scripted keys and real
   downloads (ogg, `link wma`, gallery, cancel, error, settings, language, quit mid-download), ~30 s.
   `WEBD_PRINTS=<dir>` also saves the styled frames used for the README screenshots.

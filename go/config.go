@@ -41,23 +41,43 @@ type Config struct {
 	LegendaEmbutida     bool   `json:"legenda_embutida"`
 	GuardarHistorico    bool   `json:"guardar_historico"`
 	DuploClique         bool   `json:"duplo_clique"`
+	Repetido            string `json:"arquivo_repetido"`
+	BaixarDireto        bool   `json:"baixar_direto"`
+	AbaInicial          string `json:"aba_inicial"`
+	AvisarFim           bool   `json:"som_ao_terminar"`
+	AbrirFim            bool   `json:"abrir_pasta_ao_terminar"`
+	QualidadePadrao     int    `json:"qualidade_padrao"`
+	LegendaIdioma       string `json:"idioma_legenda"`
+	AudioPadrao         string `json:"audio_padrao"`
+	KbpsPadrao          int    `json:"kbps_padrao"`
+	Juntos              int    `json:"downloads_juntos"`
+	LimiteVelocidade    int    `json:"limite_mb_por_segundo"`
 }
 
 func padrao() Config {
 	casa, _ := os.UserHomeDir()
 	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
-		GuardarHistorico: true, DuploClique: true}
+		GuardarHistorico: true, DuploClique: true, Repetido: "copia", AbaInicial: "video",
+		LegendaIdioma: "pt,en", AudioPadrao: "mp3", Juntos: 3}
 }
 
 var CFG = Config{Lingua: "en"} // filled by carregarConfig()
 
 // valid choices for the settings that are not free text or on/off
 var OPCOES = map[string][]any{
-	"lingua":            {"en", "pt"},
-	"video_padrao":      paraAny(append(slices.Clone(VID_YT), VID_FF_ORDEM...)),
-	"partes_paralelas":  {1, 2, 4, 8, 16},
-	"navegador_cookies": paraAny(append([]string{""}, NAVS...)),
+	"lingua":                {"en", "pt"},
+	"video_padrao":          paraAny(append(slices.Clone(VID_YT), VID_FF_ORDEM...)),
+	"partes_paralelas":      {1, 2, 4, 8, 16},
+	"navegador_cookies":     paraAny(append([]string{""}, NAVS...)),
+	"arquivo_repetido":      {"copia", "troca"},
+	"aba_inicial":           {"video", "audio"},
+	"qualidade_padrao":      {0, 2160, 1440, 1080, 720, 480, 360}, // 0: the best
+	"idioma_legenda":        {"pt,en", "pt", "en", "es", "all"},
+	"audio_padrao":          paraAny(append(slices.Clone(AUDIOS), "audio")),
+	"kbps_padrao":           paraAny(KBPS),
+	"downloads_juntos":      {1, 2, 3, 4, 5, 6},
+	"limite_mb_por_segundo": {0, 1, 2, 5, 10, 20, 50}, // 0: no limit
 }
 
 func paraAny[T any](xs []T) []any {
@@ -209,7 +229,7 @@ func marcarFim(url string, r resultado) {
 	}
 	switch {
 	case fechando.Load():
-	case r.ok:
+	case r.ok && r.erro == "":
 		marcar(url, "ok", "")
 	default:
 		marcar(url, "erro", r.erro)

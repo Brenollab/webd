@@ -165,7 +165,7 @@ func TestConsole(t *testing.T) {
 	tela = esperarTexto(t, "Me at the zoo.ogg", 60*time.Second)
 	t.Log("pronto:\n" + tela)
 	teclar(t, uint16(0x1B), "\x10") // esc, ^p
-	tela = esperarTexto(t, "parallel fragments", 3*time.Second)
+	tela = esperarTexto(t, "file with the same name", 3*time.Second)
 	teclar(t, uint16(0x1B), "https://www.youtube.com/watch?v=dQw4w9WgXcQ 4k mkv", uint16(0x0D))
 	esperarTexto(t, "%", 60*time.Second)
 

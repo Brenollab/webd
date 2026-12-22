@@ -63,14 +63,15 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 shortcuts at the bottom) or with the keys: `^p` settings, `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
 
 On the format list, a click selects and a double click downloads (you can turn that off in the
-settings). `Tab` switches the container (mp4, mkv, webm…) and `n` renames the file.
+settings). The rows under it are the container (mp4, mkv, webm…, or `Tab` / `Shift+Tab`) and `n` renames
+the file. `converts: slow` marks the ones ffmpeg has to redo, so their size is only known at the end.
 
-The row under the list is the audio quality, for music and for the sound of a video: click `320`, `192`,
+The last row is the audio quality, for music and for the sound of a video: click `320`, `192`,
 `128`… (or press `q`) and every predicted size changes with it. `original` is what the site has: asking
 for more than that makes a bigger file, not a better one.
 
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
-`x` cancels the selected one, `Esc` cancels them all.
+Click one to select it, `x` cancels the selected one, `Esc` cancels them all. A file with the same name is never lost: the new one gets a `(2)`.
 
 ```
 webd LINK                     best video (mp4)
@@ -99,8 +100,15 @@ suggestion (`mp33` → `mp3`). Portuguese words work too.
 |---|---|
 | ![settings](docs/ajustes.png) | ![tools](docs/ferramentas.png) |
 
-Settings (`^p`) has three tabs: settings, language and tools. A double click (or Enter) changes the
-selected row. The tools tab installs, updates or uninstalls each tool, or all of them at once.
+Settings (`^p`): a double click (or Enter) changes the selected row.
+
+| tab | what it has |
+|---|---|
+| general | folder, files with the same name, first tab, download without asking, sound and folder when done, history |
+| video | default format and quality, subtitles and their language, chapters, sponsor segments |
+| audio | default format and kbps, cover and tags |
+| network | downloads at the same time, parallel fragments, speed limit, sign in via browser |
+| language, tools | English or Portuguese; install, update or uninstall each tool |
 
 Settings live in a plain `config.json` you can also edit by hand. An invalid value falls back to the
 default.
