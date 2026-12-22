@@ -43,7 +43,7 @@ type Config struct {
 	DuploClique         bool   `json:"duplo_clique"`
 	Repetido            string `json:"arquivo_repetido"`
 	BaixarDireto        bool   `json:"baixar_direto"`
-	AbaInicial          string `json:"aba_inicial"`
+	AbaInicial          string `json:"aba_do_link"`
 	AvisarFim           bool   `json:"som_ao_terminar"`
 	AbrirFim            bool   `json:"abrir_pasta_ao_terminar"`
 	QualidadePadrao     int    `json:"qualidade_padrao"`
@@ -58,7 +58,7 @@ func padrao() Config {
 	casa, _ := os.UserHomeDir()
 	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
-		GuardarHistorico: true, DuploClique: true, Repetido: "copia", AbaInicial: "video",
+		GuardarHistorico: true, DuploClique: true, Repetido: "copia", AbaInicial: "auto",
 		LegendaIdioma: "pt,en", AudioPadrao: "mp3", Juntos: 3}
 }
 
@@ -71,7 +71,7 @@ var OPCOES = map[string][]any{
 	"partes_paralelas":      {1, 2, 4, 8, 16},
 	"navegador_cookies":     paraAny(append([]string{""}, NAVS...)),
 	"arquivo_repetido":      {"copia", "troca"},
-	"aba_inicial":           {"video", "audio"},
+	"aba_do_link":           {"auto", "video", "audio"},
 	"qualidade_padrao":      {0, 2160, 1440, 1080, 720, 480, 360}, // 0: the best
 	"idioma_legenda":        {"pt,en", "pt", "en", "es", "all"},
 	"audio_padrao":          paraAny(append(slices.Clone(AUDIOS), "audio")),

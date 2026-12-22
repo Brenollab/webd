@@ -51,10 +51,10 @@ var TXT_TELA = map[string]map[string]string{
 		"tudo_dia":   "tudo em dia",
 		"falta_aqui": "falta o {x}: instale em ^p, ferramentas",
 		"videos":     "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
-		"demora": "converte: demora", "so_som": "aqui só tem som", "formato": "formato", "abrir_arq": "abrir arquivo",
+		"demora": "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
 		"geral": "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
 		"arquivo_repetido:copia": "guardar os dois", "arquivo_repetido:troca": "substituir",
-		"aba_inicial:video": "vídeo", "aba_inicial:audio": "áudio", "audio_padrao:audio": "original",
+		"aba_do_link:auto": "conforme o link", "aba_do_link:video": "vídeo", "aba_do_link:audio": "áudio", "audio_padrao:audio": "original",
 		"qualidade_padrao:0": "melhor", "kbps_padrao:0": "melhor", "limite_mb_por_segundo:0": "sem limite",
 		"idioma_legenda:pt,en": "pt + en", "idioma_legenda:all": "todos",
 	},
@@ -85,10 +85,10 @@ var TXT_TELA = map[string]map[string]string{
 		"tudo_dia":   "everything is up to date",
 		"falta_aqui": "{x} is missing: install it in ^p, tools",
 		"videos":     "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
-		"demora": "converts: slow", "so_som": "sound only here", "formato": "format", "abrir_arq": "open file",
+		"demora": "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
 		"geral": "general", "video": "video", "audio": "audio", "rede": "network",
 		"arquivo_repetido:copia": "keep both", "arquivo_repetido:troca": "replace",
-		"aba_inicial:video": "video", "aba_inicial:audio": "audio", "audio_padrao:audio": "original",
+		"aba_do_link:auto": "by the link", "aba_do_link:video": "video", "aba_do_link:audio": "audio", "audio_padrao:audio": "original",
 		"qualidade_padrao:0": "best", "kbps_padrao:0": "best", "limite_mb_por_segundo:0": "no limit",
 		"idioma_legenda:pt,en": "pt + en", "idioma_legenda:all": "all",
 	},
@@ -158,8 +158,8 @@ type ajuste struct{ chave, pt, en string }
 var AJUSTES = [][]ajuste{{
 	{"pasta", "pasta de download", "download folder"},
 	{"arquivo_repetido", "arquivo com o mesmo nome", "file with the same name"},
-	{"aba_inicial", "aba que abre primeiro", "tab that opens first"},
-	{"baixar_direto", "baixar sem perguntar", "download without asking"},
+	{"aba_do_link", "aba que abre primeiro", "tab that opens first"},
+	{"baixar_direto", "pular a tela de formatos", "skip the format screen"},
 	{"duplo_clique", "duplo clique baixa", "double click downloads"},
 	{"som_ao_terminar", "som ao terminar", "sound when done"},
 	{"abrir_pasta_ao_terminar", "abrir a pasta ao terminar", "open the folder when done"},
@@ -326,6 +326,10 @@ type Info struct {
 	Duration      float64           `json:"duration"`
 	Uploader      string            `json:"uploader"`
 	Thumbnail     string            `json:"thumbnail"`
+	Track         string            `json:"track"`
+	Ext           string            `json:"ext"`
+	WebpageURL    string            `json:"webpage_url"`
+	Categories    []string          `json:"categories"`
 	Type          string            `json:"_type"`
 	PlaylistCount int               `json:"playlist_count"`
 	Entries       []json.RawMessage `json:"entries"`
@@ -394,6 +398,7 @@ type App struct {
 	cliqueY                  int    // last click on an option, to spot a double click
 	cliqueT                  time.Time
 	trocaT                   time.Time // last click that changed the screen
+	abriuT                   time.Time // when the picker opened
 	apagaT                   time.Time // last backspace
 	apagaN                   int       // backspaces in a row, as fast as a key held down
 	hs                       []atalho  // shortcuts drawn, clickable too
@@ -492,9 +497,6 @@ func (a *App) opcoes() []opcao {
 		}
 		if len(ops) == 0 && a.info != nil && len(a.info.Formats) > 0 { // the site doesn't say the resolutions
 			ops = []opcao{linhaV(tx("melhor"), 0, a.info.Formats[len(a.info.Formats)-1])}
-			if a.soSom() {
-				ops[0].desc = tx("so_som")
-			}
 		} else if len(ops) == 0 { // a playlist
 			for _, h := range []int{0, 2160, 1440, 1080, 720, 480, 360} {
 				rot := tx("melhor")
@@ -527,6 +529,9 @@ func (a *App) opcoes() []opcao {
 	}
 	var ops []opcao
 	for _, e := range EXTRAS {
+		if a.info != nil && a.info.Type == "galeria" && e.palavras[0] != "galeria" {
+			continue
+		}
 		rot := e.pt
 		if CFG.Lingua != "pt" {
 			rot = e.en
@@ -645,46 +650,91 @@ func (a *App) sondar() {
 	}
 	yt := ou(achar("yt-dlp"), "yt-dlp")
 
+	// roda runs one probe; false when esc or another link made it useless
+	roda := func(exe string, args ...string) (out []byte, errS string, ok, vale bool) {
+		c := comando(exe, args...)
+		var so, se bytes.Buffer
+		c.Stdout, c.Stderr = &so, &se
+		if err := c.Start(); err != nil {
+			return nil, err.Error(), false, a.genAtual() == gen
+		}
+		a.mu.Lock()
+		if gen != a.gen {
+			a.mu.Unlock()
+			matarArvore(c.Process)
+			c.Wait()
+			return
+		}
+		a.proc = c.Process
+		a.mu.Unlock()
+		registrar(c.Process)
+		ok = c.Wait() == nil
+		soltar(c.Process)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.proc == c.Process {
+			a.proc = nil
+		}
+		return so.Bytes(), se.String(), ok, gen == a.gen
+	}
+	gdl := achar("gallery-dl")
+	fotos := func() (achou, vale bool) {
+		if gdl == "" {
+			return false, true
+		}
+		out, _, _, vale := roda(gdl, append(baseGaleria(CFG.NavegadorCookies), "--http-timeout", "10", "--retries", "1",
+			"--range", fmt.Sprintf("1-%d", MAX_FOTOS), "-g", link)...)
+		n := len(reLinha.FindAll(out, -1))
+		if !vale || n == 0 {
+			return false, vale
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if gen == a.gen {
+			a.urls[0] = link
+			a.escolher(Info{Type: "galeria", PlaylistCount: n})
+		}
+		return true, true
+	}
+
 	go func() {
-		var out []byte
-		errS, ok := "", false
-		for _, extra := range jeitos {
-			c := comando(yt, append(append(slices.Clone(base), extra...), link)...)
-			var so, se bytes.Buffer
-			c.Stdout, c.Stderr = &so, &se
-			if err := c.Start(); err != nil {
-				errS = err.Error()
-				break
-			}
-			a.mu.Lock()
-			if gen != a.gen {
-				a.mu.Unlock()
-				matarArvore(c.Process)
-				c.Wait()
+		foto := reFoto.MatchString(link)
+		if foto {
+			if achou, vale := fotos(); achou || !vale {
 				return
 			}
-			a.proc = c.Process
-			a.mu.Unlock()
-			registrar(c.Process)
-			ok = c.Wait() == nil
-			soltar(c.Process)
-			out, errS = so.Bytes(), se.String()
-			a.mu.Lock()
-			if a.proc == c.Process {
-				a.proc = nil
+		}
+		var out []byte
+		errS, ok, vale := "", false, true
+		for _, extra := range jeitos {
+			out, errS, ok, vale = roda(yt, append(append(slices.Clone(base), extra...), link)...)
+			if !vale {
+				return
 			}
-			a.mu.Unlock()
-			if a.genAtual() != gen || ok || !RETENTAR.MatchString(errS) {
+			if ok || !RETENTAR.MatchString(errS) {
 				break
 			}
+		}
+		var inf Info
+		ok = ok && json.Unmarshal(out, &inf) == nil
+		if ok && !foto && reFoto.MatchString("."+inf.Ext) { // a photo whose link didn't say so
+			link = ou(inf.WebpageURL, link)
+			if achou, vale := fotos(); achou || !vale {
+				return
+			}
+		}
+		if !ok && !foto && !SEM_FOTO.MatchString(errS) { // no video there: maybe photos
+			if achou, vale := fotos(); achou || !vale {
+				return
+			}
+			foto = gdl != ""
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if gen != a.gen {
 			return
 		}
-		var inf Info
-		if ok && json.Unmarshal(out, &inf) == nil {
+		if ok {
 			// saved so the download skips a second extraction (yt-dlp --load-info-json)
 			os.MkdirAll(CACHE, 0o755)
 			if f, err := os.CreateTemp(CACHE, "webd-*.json"); err == nil {
@@ -692,11 +742,7 @@ func (a *App) sondar() {
 				f.Close()
 				a.infoArq = f.Name()
 			}
-			a.info, a.fase, a.nome = &inf, "escolha", ""
-			a.preferidos()
-			if CFG.BaixarDireto {
-				a.tecla("\r")
-			}
+			a.escolher(inf)
 			return
 		}
 		var linhas []string
@@ -712,19 +758,60 @@ func (a *App) sondar() {
 		if _, depois, achou := strings.Cut(ult, "ERROR:"); achou {
 			ult = depois
 		}
-		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), true)
+		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), !foto)
 		marcar(link, "erro", a.erro)
 	}()
 }
 
-// preferidos starts the picker on what the settings say.
+// escolher opens the picker for what the link has.
+func (a *App) escolher(inf Info) {
+	a.info, a.fase, a.nome = &inf, "escolha", ""
+	a.preferidos()
+	if CFG.BaixarDireto {
+		a.tecla("\r")
+		return
+	}
+	a.abriuT = time.Now()
+}
+
+const MAX_FOTOS = 30 // counted when the link opens; the download takes them all
+
+var reLinha = regexp.MustCompile(`(?m)^https?://`)
+var reFoto = regexp.MustCompile(`(?i)\.(jpe?g|png|webp|avif|heic|bmp)([?#].*)?$`)
+
+// SEM_FOTO: failures that looking for photos won't solve.
+var SEM_FOTO = regexp.MustCompile(`(?i)--cookies|to confirm you|DRM|getaddrinfo|resolve|timed out|HTTP Error 404`)
+
+// ehMusica: the site, or the video's own data, says it is a song.
+func (a *App) ehMusica() bool {
+	u := a.urls[0]
+	return a.soSom() || strings.Contains(u, "music.youtube.com") || strings.Contains(u, "list=OLAK5uy") ||
+		slices.Contains([]string{"SoundCloud", "Bandcamp"}, plataforma(u)) ||
+		a.info.Track != "" || slices.Contains(a.info.Categories, "Music")
+}
+
+// abas: the tabs that make sense for this link.
+func (a *App) abas() []int {
+	switch {
+	case a.info != nil && a.info.Type == "galeria":
+		return []int{2}
+	case a.soSom():
+		return []int{1, 2}
+	}
+	return []int{0, 1, 2}
+}
+
+// preferidos starts the picker on what the link is and the settings say.
 func (a *App) preferidos() {
 	a.sel, a.aba = [3]int{}, 0
 	a.extV = max(0, slices.Index(VIDEOS, CFG.VideoPadrao))
 	a.irPara(ou3(CFG.QualidadePadrao, 1<<20))
 	a.sel[1] = slices.Index(OPCOES["audio_padrao"], any(CFG.AudioPadrao)) // same order as the tab
-	if a.soSom() || CFG.AbaInicial == "audio" {
+	if CFG.AbaInicial == "audio" || (CFG.AbaInicial == "auto" && a.ehMusica()) {
 		a.aba = 1
+	}
+	if vis := a.abas(); !slices.Contains(vis, a.aba) {
+		a.aba = vis[0]
 	}
 }
 
@@ -1399,11 +1486,11 @@ func (a *App) tecla(k string) bool {
 		case "down":
 			*s = (*s + 1) % len(ops)
 		case "left", "right":
-			d := 1
+			vis, d := a.abas(), 1
 			if k == "left" {
-				d = 2
+				d = len(vis) - 1
 			}
-			a.aba = (a.aba + d) % 3
+			a.aba = vis[(slices.Index(vis, a.aba)+d)%len(vis)]
 		case "\t":
 			if a.aba == 0 {
 				a.trocarExt(a.extV + 1)
@@ -1425,6 +1512,9 @@ func (a *App) tecla(k string) bool {
 				a.playlist = !a.playlist
 			}
 		case "\r":
+			if time.Since(a.abriuT) < 400*time.Millisecond { // an Enter meant for the link: nobody read the options yet
+				return true
+			}
 			o := ops[*s]
 			spec, _ := montar(o.palavras, "")
 			spec.Altura, spec.Abr = o.alt, "" // what is on screen, not the defaults for typed words
@@ -1482,7 +1572,7 @@ func soLinks(s string) bool {
 
 // podeNome: renaming makes sense for one item, not a playlist or several links.
 func (a *App) podeNome() bool {
-	return len(a.urls) == 1 && a.info != nil && a.info.Type != "playlist" && !a.playlist
+	return len(a.urls) == 1 && a.info != nil && a.info.Type != "playlist" && a.info.Type != "galeria" && !a.playlist
 }
 
 func (a *App) temLista() bool {
@@ -1523,7 +1613,10 @@ func (a *App) atalhos() []atalho {
 		}
 		return []atalho{{"↵", tx("mais")}, {"↑↓", tx("escolher")}, {"x", tx("este")}, {"esc", tx("todos")}, {"^c", tx("sair")}}
 	case "escolha":
-		h := []atalho{{"↑↓", tx("escolher")}, {"←→", tx("aba")}}
+		h := []atalho{{"↑↓", tx("escolher")}}
+		if len(a.abas()) > 1 {
+			h = append(h, atalho{"←→", tx("aba")})
+		}
 		if a.aba == 0 {
 			h = append(h, atalho{"⇥", VIDEOS[a.extV]})
 		}
@@ -1747,6 +1840,12 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 			n = len(info.Entries)
 		}
 		meta = "▸ " + plataforma(a.urls[0]) + " · " + tx("videos", "n", n)
+	} else if info.Type == "galeria" {
+		n := strconv.Itoa(info.PlaylistCount)
+		if info.PlaylistCount == MAX_FOTOS {
+			n += "+"
+		}
+		meta = "▸ " + plataforma(a.urls[0]) + " · " + tx("imagens", "n", n)
 	} else {
 		var p []string
 		for _, x := range []string{plataforma(a.urls[0]), map[bool]string{true: hmsTela(info.Duration)}[info.Duration > 0], info.Uploader} {
@@ -1769,8 +1868,9 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 
 	// panel: the tabs sit on the top border
 	var abas linha
-	for i, nome := range ABAS[CFG.Lingua] {
-		if i > 0 {
+	for _, i := range a.abas() {
+		nome := ABAS[CFG.Lingua][i]
+		if len(abas) > 0 {
 			abas = append(abas, seg{" ", ""})
 		}
 		est := DM

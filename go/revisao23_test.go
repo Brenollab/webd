@@ -167,16 +167,57 @@ func TestResolucoes(t *testing.T) {
 	if com[0].rot == sem[0].rot || com[5].rot != sem[5].rot { // mp3, wav
 		t.Fatal(com[0], sem[0], com[5], sem[5])
 	}
-	a.aba = 0
-	// a site with sound only opens on the audio tab
-	a.info = &Info{Title: "t", Formats: som}
-	a.preferidos()
-	if ops := func() []opcao { a.aba = 0; return a.opcoes() }(); len(ops) != 1 || ops[0].desc == "" {
-		t.Fatal(ops)
+}
+
+// the picker opens on what the link is
+func TestTipoDoLink(t *testing.T) {
+	preparar(t)
+	a := novoApp()
+	video := []formato{{Vcodec: "avc1", Acodec: "mp4a", Ext: "mp4", Height: 720}}
+	abre := func(u string, i Info) int {
+		a.urls, a.fase = []string{u}, "probe"
+		a.escolher(i)
+		if a.fase != "escolha" {
+			t.Fatal(a.fase)
+		}
+		return a.aba
 	}
-	a.preferidos()
+	yt := "https://www.youtube.com/watch?v=x"
+	if abre(yt, Info{Formats: video}) != 0 || !strings.Contains(a.opcoes()[a.sel[0]].rot, "mp4") {
+		t.Fatal("video")
+	}
+	if abre(yt, Info{Formats: video, Categories: []string{"Music"}}) != 1 || a.opcoes()[a.sel[1]].palavras[0] != "mp3" {
+		t.Fatal("song")
+	}
+	if abre("https://music.youtube.com/playlist?list=OLAK5uy_x", Info{Type: "playlist"}) != 1 {
+		t.Fatal("album")
+	}
+	CFG.AbaInicial = "video"
+	if abre(yt, Info{Formats: video, Categories: []string{"Music"}}) != 0 {
+		t.Fatal("the setting must win")
+	}
+	if abre("https://a.com/x", Info{Formats: []formato{{Vcodec: "none", Acodec: "mp3"}}}) != 1 { // no video there at all
+		t.Fatal("sound only")
+	}
+	a.tecla("right")
+	a.tecla("right")
 	if a.aba != 1 {
-		t.Fatal(a.aba)
+		t.Fatal("a video tab for a link with no video", a.aba)
+	}
+	if abre("https://a.com/x", Info{Type: "galeria", PlaylistCount: 4}) != 2 || len(a.opcoes()) != 2 {
+		t.Fatal("photos", a.opcoes())
+	}
+	a.tecla("right")
+	a.quadro(100, 30)
+	a.tecla("\r") // typed for the link, landed on the picker
+	if a.aba != 2 || a.fase != "escolha" {
+		t.Fatal(a.aba, a.fase)
+	}
+	if SEM_FOTO.MatchString("No video formats found!; Confirm you are on the latest version") || !SEM_FOTO.MatchString("Sign in to confirm you're not a bot") {
+		t.Fatal("SEM_FOTO")
+	}
+	if !reFoto.MatchString("https://i.redd.it/a.jpg?x=1") || reFoto.MatchString("https://a.com/jpg") {
+		t.Fatal("reFoto")
 	}
 }
 

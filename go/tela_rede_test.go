@@ -47,6 +47,7 @@ func TestTelaReal(t *testing.T) {
 	salvarConfig()
 
 	fase := func(f string) func(*App) bool { return func(a *App) bool { return a.fase == f } }
+	lida := func(a *App) bool { return a.fase == "escolha" && time.Since(a.abriuT) > 500*time.Millisecond }
 	com := func(xs ...[]string) []string {
 		var out []string
 		for _, x := range xs {
@@ -60,16 +61,15 @@ func TestTelaReal(t *testing.T) {
 		{fase("escolha"), nil, "2-escolha-video"},
 		{fase("escolha"), []string{"\t", "\t"}, "3-escolha-webm"},
 		{fase("escolha"), []string{"right", "down", "down", "q", "q", "q"}, "4-escolha-audio-ogg"},
-		{fase("escolha"), []string{"\r"}, ""},
+		{lida, []string{"\r"}, ""},
 		{fase("baixando"), nil, "5-baixando"},
 		{fase("pronto"), nil, "6-pronto"},
 		{fase("pronto"), []string{"\r"}, ""},
 		{fase("input"), letras(VID + " wma\r"), ""}, // link + format words skip the picker
 		{fase("pronto"), nil, "7-pronto-wma"},
 		{fase("pronto"), []string{"\x1b"}, ""},
-		{fase("input"), []string{"colar:" + GAL}, ""}, // bracketed paste; gallery from the extras tab
-		{fase("escolha"), com([]string{"right", "right"}, strings.Split(strings.Repeat("down ", 10), " ")[:10]), "7b-extras-galeria"},
-		{fase("escolha"), []string{"\r"}, ""},
+		{fase("input"), []string{"colar:" + GAL}, ""}, // bracketed paste; opens on the gallery
+		{lida, []string{"\r"}, "7b-extras-galeria"},
 		{fase("pronto"), nil, "7c-pronto-galeria"},
 		{fase("pronto"), []string{"\x1b"}, ""},
 		{fase("input"), letras(VID), ""},
@@ -222,7 +222,7 @@ func TestVarios(t *testing.T) {
 	teclas(append(letras(GRANDE+" 4k mkv"), "\r")...) // slow one, canceled below
 	teclas("\r")                                      // add another while it runs
 	teclas(append(letras(VID), "\r")...)
-	ate("picker", func() bool { return a.fase == "escolha" })
+	ate("picker", func() bool { return a.fase == "escolha" && time.Since(a.abriuT) > 500*time.Millisecond })
 	teclas("n", "\x15")
 	teclas(letras(`Meu: vídeo / 100%s \1 "ok"?`)...)
 	teclas("\r", "right", "\r") // mp3
@@ -297,5 +297,54 @@ func TestFerramentasReal(t *testing.T) {
 	}, false)
 	if existe(BIN) {
 		t.Fatal("bin left behind")
+	}
+}
+
+// every kind of link opens on the right tab
+func TestTipoReal(t *testing.T) {
+	bin, _ := filepath.Abs("bin")
+	definirRaiz(t.TempDir())
+	BIN = bin
+	CFG = padrao()
+	for _, c := range []struct {
+		link string
+		aba  int
+		tipo string
+	}{
+		{VID, 0, ""},
+		{GRANDE, 1, ""},
+		{"https://music.youtube.com/watch?v=lYBUbBu4W08", 1, ""},
+		{"https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy", 1, ""},
+		{GAL, 2, "galeria"},
+		{"https://i.redd.it/8kvhqh2a4nz51.jpg", 2, "galeria"},
+		{"https://www.pinterest.com/pin/664281013778109217/", 0, ""}, // a video pin
+		{"https://www.pinterest.com/pin/858146903966145189/", 2, "galeria"},
+		{"https://imgur.com/a/iX265HX", 0, "playlist"}, // an album of mp4s
+		{"https://twitter.com/perrypumas/status/894001459754180609", 2, "galeria"},
+		{"https://picsum.photos/id/10/400/300", 2, "galeria"}, // a photo with no extension in the link
+	} {
+		t.Run(plataforma(c.link), func(t *testing.T) {
+			t.Parallel()
+			a := novoApp()
+			t0 := time.Now()
+			a.mu.Lock()
+			a.urls = []string{c.link}
+			a.sondar()
+			f := a.fase
+			a.mu.Unlock()
+			for f == "probe" && time.Since(t0) < time.Minute {
+				time.Sleep(50 * time.Millisecond)
+				a.mu.Lock()
+				f = a.fase
+				a.mu.Unlock()
+			}
+			if f != "escolha" {
+				t.Fatal(c.link, f, a.erro)
+			}
+			t.Log(c.link, a.aba, a.info.Type, a.info.PlaylistCount, a.opcoes()[a.sel[a.aba]].palavras, time.Since(t0).Round(time.Millisecond))
+			if a.aba != c.aba || (c.tipo != "" && a.info.Type != c.tipo) {
+				t.Fatal("wrong tab", a.aba, a.info.Type, a.info.Categories, len(a.info.Formats))
+			}
+		})
 	}
 }

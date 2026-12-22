@@ -144,8 +144,7 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento) resultado {
 	return r
 }
 
-func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
-	cmd := []string{"-d", pasta, "--sleep-request", "0.5"}
+func baseGaleria(nav string) (cmd []string) {
 	// its cache (logins, cookies) goes to webd's folder instead of AppData
 	if os.MkdirAll(CACHE, 0o755) == nil {
 		cfg := filepath.Join(CACHE, "gallery-dl.json")
@@ -154,11 +153,16 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 			cmd = append(cmd, "-c", cfg)
 		}
 	}
+	if nav != "" {
+		cmd = append(cmd, "--cookies-from-browser", nav)
+	}
+	return cmd
+}
+
+func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
+	cmd := append(baseGaleria(s.Nav), "-d", pasta, "--sleep-request", "0.5")
 	if s.N > 0 {
 		cmd = append(cmd, "--range", fmt.Sprintf("1-%d", s.N))
-	}
-	if s.Nav != "" {
-		cmd = append(cmd, "--cookies-from-browser", s.Nav)
 	}
 	if n := CFG.LimiteVelocidade; n > 0 {
 		cmd = append(cmd, "--limit-rate", fmt.Sprintf("%dM", n))

@@ -70,6 +70,7 @@ The last row is the audio quality, for music and for the sound of a video: click
 `128`… (or press `q`) and every predicted size changes with it. `original` is what the site has: asking
 for more than that makes a bigger file, not a better one.
 
+The format screen opens on what the link is: a song on audio (mp3), a video on video (mp4), photos on the gallery.
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
 Click one to select it, `x` cancels the selected one, `Esc` cancels them all. A file with the same name is never lost: the new one gets a `(2)`.
 
@@ -104,7 +105,7 @@ Settings (`^p`): a double click (or Enter) changes the selected row.
 
 | tab | what it has |
 |---|---|
-| general | folder, files with the same name, first tab, download without asking, sound and folder when done, history |
+| general | folder, files with the same name, which tab opens first (by the link, video or audio), skip the format screen, sound and folder when done, history |
 | video | default format and quality, subtitles and their language, chapters, sponsor segments |
 | audio | default format and kbps, cover and tags |
 | network | downloads at the same time, parallel fragments, speed limit, sign in via browser |
