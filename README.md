@@ -75,16 +75,26 @@ What needs a tool you removed (ffmpeg, gallery-dl…) is red: pick it and webd o
 While something downloads, Enter adds another link: three run at once and the rest wait in line.
 Click one to select it, `x` cancels the selected one, `Esc` cancels them all. A file with the same name is never lost: the new one gets a `(2)`.
 
-### Spotify (beta)
+### Spotify
 
-Only in the beta. Turn it on in `^p`, audio, "Spotify (beta)", and paste a song, album, artist or playlist link: the
-whole list downloads at once, into a folder with its name. webd does not touch Spotify's audio, which is locked. It reads
-the name, artist and length on the public page and looks for the same recording on YouTube, then SoundCloud (2 seconds of
-tolerance; covers, remixes and live versions are refused). What isn't surely the same song is listed at the end instead of
-downloaded, and `t` retries only the missing ones. Sending the playlist again gets only what is new.
+Paste a song, album, artist or playlist link: the whole list downloads at once, into a folder with its name. webd does not
+touch Spotify's audio, which is locked. It reads the name, artist and length on the public page and looks for the same
+recording on YouTube, then SoundCloud (2 seconds of tolerance; covers, remixes and live versions are refused). What isn't
+surely the same song is listed at the end instead of downloaded, and `t` retries only the missing ones. Sending the list
+again gets only what is new.
 
-Limits: Spotify's page shows the first 100 songs of a playlist, private playlists don't open, and YouTube may stop
-answering for a while after many songs.
+**Liked songs:** press `^s`. They are private, so Spotify asks you to sign in, and that needs a Premium account. The first time:
+
+1. On [Spotify's developer site](https://developer.spotify.com/dashboard), create an app. In Redirect URIs put
+   `http://127.0.0.1:43821/callback`, check Web API and save.
+2. Paste the app's Client ID in webd, press `Enter` and accept in the browser.
+
+Your password stays on Spotify's site. webd only gets permission to read your liked songs, and keeps it on your computer in
+`spotify.login`: encrypted by Windows, readable only by your user on Linux. It goes to nobody but Spotify. To sign out:
+`^p`, audio, "Spotify account". You can also remove the app in your [Spotify account](https://www.spotify.com/account/apps/).
+
+Limits: Spotify's page shows the first 100 songs of a playlist, private playlists don't open, the sign-in lasts 180 days, and
+YouTube may stop answering for a while after many songs.
 
 ```
 webd LINK                     best video (mp4)
@@ -130,7 +140,7 @@ default.
 
 - **`webd` works in PowerShell but not in cmd?** The Windows PATH probably has a stray `"`: cmd ignores
   every folder after it. Run `webd path` in PowerShell and it names the broken entry.
-- **DRM services don't work** (Netflix, Spotify, Prime Video): the content is encrypted.
+- **DRM services don't work** (Netflix, Prime Video): the content is encrypted. Spotify links get the same song elsewhere.
 - If `yt-dlp.exe` vanishes right after download, Windows Defender removed it (a known false
   positive). Add the `bin` folder to its exclusions.
 - Links that failed or didn't finish are listed in `webd.log`, in webd's folder.

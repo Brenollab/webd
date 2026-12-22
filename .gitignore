@@ -20,6 +20,8 @@ webd.log
 sandbox/
 .venv/
 historico.json
+# Spotify login, encrypted
+spotify.login*
 webd-*.json
 cache/
 

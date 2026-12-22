@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -182,7 +183,8 @@ var AJUSTES = [][]ajuste{{
 	{"audio_padrao", "formato padrão", "default format"},
 	{"kbps_padrao", "kbps padrão", "default kbps"},
 	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
-	{"spotify_beta", "Spotify (beta)", "Spotify (beta)"},
+	{"spotify", "links do Spotify", "Spotify links"},
+	{"spotify_conta", "conta do Spotify", "Spotify account"},
 }, {
 	{"downloads_juntos", "downloads ao mesmo tempo", "downloads at the same time"},
 	{"partes_paralelas", "partes baixadas em paralelo", "parallel fragments"},
@@ -423,8 +425,10 @@ type App struct {
 	selI                     int
 	ferrs                    []ferramenta
 	selF                     int
-	instalando, passo        string // tool being installed and its latest message
-	confirma                 string // key that, pressed again, deletes
+	instalando, passo        string             // tool being installed and its latest message
+	contaDepois              string             // links to send after the Spotify login
+	entrando                 context.CancelFunc // stops waiting for the login, nil when not waiting
+	confirma                 string             // key that, pressed again, deletes
 	confirmaT, ferrT         time.Time
 }
 
@@ -1044,6 +1048,10 @@ func (a *App) sondarSpotify(spec *Spec, rotulo string) {
 		if gen != a.gen {
 			return
 		}
+		if errors.Is(err, errEntrar{}) {
+			a.abrirConta(strings.TrimSpace(strings.Join(links, " ") + " " + rotulo))
+			return
+		}
 		if err != nil {
 			a.mostrarErro(err.Error(), false)
 			marcar(links[0], "erro", a.erro)
@@ -1077,7 +1085,7 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 	vagas <- struct{}{}
 	comeco := time.Now()
 	defer func() {
-		if tf.faixa != nil && tf.faixa.n > 0 && time.Since(comeco) > time.Second {
+		if tf.faixa != nil && tf.faixa.pasta != "" && time.Since(comeco) > time.Second {
 			time.Sleep(PAUSA) // a list goes easy on the site: this slot rests before the next song
 		}
 		<-vagas
@@ -1275,6 +1283,15 @@ func (a *App) apagarInfo() {
 }
 
 func (a *App) valor(k string) string {
+	if k == "spotify_conta" {
+		switch {
+		case a.confirma == k && time.Since(a.confirmaT) < 5*time.Second:
+			return t("sp_sair")
+		case existe(CONTA):
+			return t("sp_dentro")
+		}
+		return t("sp_entrar")
+	}
 	v := campo(&CFG, k).Interface()
 	switch x := v.(type) {
 	case bool:
@@ -1308,6 +1325,19 @@ func (a *App) valor(k string) string {
 }
 
 func (a *App) mudar(k string, passo int) {
+	if k == "spotify_conta" {
+		switch {
+		case !existe(CONTA):
+			a.abrirConta(CURTIDAS)
+		case a.confirma != k || time.Since(a.confirmaT) > 5*time.Second:
+			a.confirma, a.confirmaT = k, time.Now()
+		case time.Since(a.confirmaT) > 500*time.Millisecond: // not a double click
+			a.confirma = ""
+			sairSpotify()
+		}
+		return
+	}
+	a.confirma = ""
 	f := campo(&CFG, k)
 	if k == "pasta" {
 		a.fase, a.texto, a.aviso = "pasta", CFG.Pasta, ""
@@ -1556,7 +1586,7 @@ func (a *App) tecla(k string) bool {
 		return a.clique(x, y)
 	}
 	if r, ok := strings.CutPrefix(k, "roda:"); ok { // the wheel moves lists, never the text being typed
-		if slices.Contains([]string{"input", "pasta", "nome"}, a.fase) {
+		if slices.Contains([]string{"input", "pasta", "nome", "conta"}, a.fase) {
 			return true
 		}
 		k = r
@@ -1586,7 +1616,7 @@ func (a *App) tecla(k string) bool {
 				d = -1
 			}
 			n := len(AJUSTES[a.abaAj])
-			a.selAj = (a.selAj + d + n) % n
+			a.selAj, a.confirma = (a.selAj+d+n)%n, ""
 		case "left", "right", "\r", " ":
 			p := 1
 			if k == "left" {
@@ -1606,9 +1636,22 @@ func (a *App) tecla(k string) bool {
 		}
 	case "ferramentas":
 		a.teclaFerramentas(k)
-	case "input", "pasta", "nome":
+	case "input", "pasta", "nome", "conta":
 		hist := lerHistorico()
 		switch {
+		case f == "conta" && k == "\x1b":
+			if a.entrando != nil {
+				a.entrando()
+				a.entrando = nil
+				return true
+			}
+			a.voltar(false)
+		case f == "conta" && k == "\r":
+			a.teclaConta()
+		case f == "conta" && a.entrando != nil: // waiting: nothing to type
+		case k == "\x13" && f == "input" && CFG.Spotify: // ^s
+			a.texto = CURTIDAS
+			a.enviar()
 		case f == "nome" && (k == "\r" || k == "\x1b"):
 			if k == "\r" {
 				a.nome = strings.TrimSpace(a.texto)
@@ -1672,6 +1715,9 @@ func (a *App) tecla(k string) bool {
 			cola := strings.Join(strings.Fields(k[6:]), " ")
 			if ehURL(cola) && a.texto != "" && !strings.HasSuffix(a.texto, " ") { // one more link, not the end of the last one
 				a.texto += " "
+			}
+			if f == "conta" { // a new Client ID takes the place of the old one
+				a.texto = ""
 			}
 			a.texto += cola
 			a.aviso = ""
@@ -1822,7 +1868,7 @@ func (a *App) temLista() bool {
 type atalho struct{ k, rot string }
 
 // TECLA: the key a click on a shortcut stands for, when it isn't the label itself.
-var TECLA = map[string]string{"↵": "\r", "esc": "\x1b", "⇥": "\t", "^p": "\x10", "^l": "\x0c", "^c": "\x03",
+var TECLA = map[string]string{"↵": "\r", "esc": "\x1b", "⇥": "\t", "^p": "\x10", "^l": "\x0c", "^s": "\x13", "^c": "\x03",
 	"↑": "up", "←→": "right", "↑↓": ""}
 
 func (a *App) atalhos() []atalho {
@@ -1835,6 +1881,9 @@ func (a *App) atalhos() []atalho {
 		if len(a.tarefas) > 0 {
 			h = append(h, atalho{"esc", tx("ver")})
 		}
+		if CFG.Spotify {
+			h = append(h, atalho{"^s", t("sp_curtidas")})
+		}
 		return append(h, atalho{"^p", tx("ajustes")}, atalho{"^l", tx("idioma")}, atalho{"^c", tx("sair")})
 	case "ajustes":
 		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"⇥", tx("prox_aba")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
@@ -1845,6 +1894,11 @@ func (a *App) atalhos() []atalho {
 			{"r", tx("tira_todas")}, {"⇥", tx("prox_aba")}, {"esc", tx("voltar")}}
 	case "pasta", "nome":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
+	case "conta":
+		if a.entrando != nil {
+			return []atalho{{"esc", tx("cancelar")}}
+		}
+		return []atalho{{"↵", a.botaoConta()}, {"esc", tx("voltar")}}
 	case "probe":
 		return []atalho{{"esc", tx("cancelar")}, {"^c", tx("sair")}}
 	case "baixando":
@@ -1993,6 +2047,8 @@ func (a *App) quadro(cols, rows int) []linha {
 			a.linT = len(linhas) + 1
 			linhas = append(append(linhas, linha{}), a.painelLista(cols, 4, gira, false)...)
 		}
+	case "conta":
+		linhas = append(linhas, a.painelConta(cols, gira)...)
 	case "probe":
 		u := corta(strings.Join(a.urls, " "), bw-6)
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
@@ -2357,6 +2413,9 @@ func (a *App) desenhar() {
 	if a.fase == "input" || a.fase == "pronto" {
 		alvos = map[string]alvo{"  " + tx("botao") + "  ": {"\r", 1, 0}, tx("outro"): {"\r", 1, 4},
 			tx("clip"): {"\t", 0, 0}, tx("clip_ok"): {"\r", 0, 0}}
+	}
+	if a.fase == "conta" {
+		alvos["  "+a.botaoConta()+"  "] = alvo{"\r", 1, 0}
 	}
 	if a.fase == "falta" {
 		alvos[tx("falta_sim", "x", a.falta)] = alvo{"\r", 1, 4}

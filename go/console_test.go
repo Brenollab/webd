@@ -166,6 +166,8 @@ func TestConsole(t *testing.T) {
 	t.Log("pronto:\n" + tela)
 	teclar(t, uint16(0x1B), "\x10") // esc, ^p
 	tela = esperarTexto(t, "file with the same name", 3*time.Second)
+	teclar(t, uint16(0x1B), "\x13") // ^s, not signed in
+	tela = esperarTexto(t, "Client ID", 5*time.Second)
 	teclar(t, uint16(0x1B), strings.Repeat("k", 40))
 	esperarTexto(t, "kkkk", 3*time.Second)
 	for range 8 { // backspace held down, at the keyboard's repeat rate

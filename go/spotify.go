@@ -18,14 +18,14 @@ import (
 	"unicode"
 )
 
-// Spotify (beta). Its audio is locked and stays that way; the public page of a song, album or playlist
+// Spotify. Its audio is locked and stays that way; the public page of a song, album or playlist
 // only gives name, artist and length. webd looks for the same recording on YouTube, then on SoundCloud.
 
 // faixa is one song of a Spotify link.
 type faixa struct {
 	titulo, artistas, album string
 	seg                     float64
-	n                       int    // place in the list, 0 for a song on its own
+	n                       int    // place in the list, 0 for a song on its own or a liked one
 	de, url                 string // the link pasted and the song's own
 	pasta                   string // folder of the list, inside the download folder
 	achado                  *candidato
@@ -69,6 +69,9 @@ func pagina(url string) ([]byte, error) {
 }
 
 func lerSpotify(link string) (Info, []faixa, error) {
+	if reCurtidas.MatchString(link) {
+		return lerCurtidas()
+	}
 	m := reSpotID.FindStringSubmatch(link)
 	if m == nil {
 		return Info{}, nil, errors.New(t("sp_tipo"))
@@ -301,10 +304,10 @@ func baixarFaixa(f faixa, s Spec, pasta string, quieto bool, cb evento, cancelad
 	pasta = filepath.Join(pasta, f.pasta)
 	s.Nome = nomeArq(ou(s.Nome, f.nome()))
 	s.Tags = [][2]string{{"title", f.titulo}, {"artist", f.artistas}, {"album", f.album}}
-	if f.album != "" {
+	if f.album != "" && f.n > 0 {
 		s.Tags = append(s.Tags, [2]string{"track", strconv.Itoa(f.n)})
 	}
-	if arq := jaTem(pasta, s); f.n > 0 && CFG.Repetido == "copia" && arq != "" {
+	if arq := jaTem(pasta, s); f.pasta != "" && CFG.Repetido == "copia" && arq != "" {
 		return resultado{ok: true, titulo: s.Nome, arquivos: []string{arq}} // the list was downloaded before
 	}
 	os.MkdirAll(pasta, 0o755)
@@ -410,7 +413,7 @@ func spotifyCLI(links []string, s Spec, pasta string) bool {
 				falha(f.nome() + ": " + r.erro)
 				certo = false
 			}
-			if f.n > 0 && time.Since(comeco) > time.Second {
+			if f.pasta != "" && time.Since(comeco) > time.Second {
 				time.Sleep(PAUSA)
 			}
 		}

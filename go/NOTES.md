@@ -20,7 +20,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - **Verified tools.** Every tool download is checked against the SHA-256 that GitHub publishes
   for that release file. A mismatch deletes the file and installs nothing.
 - **Where it writes:** only its own folder (`bin`, `cache`, `config.json`, `historico.json`,
-  `webd.log`) and the chosen download folder.
+  `webd.log`, `spotify.login`) and the chosen download folder.
 - **System folders are refused** as the download folder: drive root, Windows, Program Files,
   ProgramData, and `/`, `/etc`, `/usr` and friends on Linux. This applies in the UI, with
   `-o`, and in a hand-edited `config.json` (which falls back to Downloads).
@@ -31,7 +31,11 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
   a stray quote. No admin.
 - **Uninstall** (Windows) deletes only the folder the setup registered in the Apps list, after asking.
   On Linux, `install.sh` deletes the folder only if it contains webd itself and isn't a git clone.
-- **Network:** GitHub (tools) and the sites of the links you paste. No telemetry.
+- **Network:** GitHub (tools) and the sites of the links you paste. For Spotify links, also YouTube and SoundCloud. No telemetry.
+- **Spotify sign-in** (only for the liked songs): Spotify's own login with PKCE, so there is no password or secret in webd.
+  The only permission asked is `user-library-read`. The answer comes to `127.0.0.1`, on a port open only while waiting, and
+  is refused without the random `state` webd made. The renewal key is in `spotify.login` (DPAPI on Windows, mode 0600 on
+  Linux); the access token stays in memory. Neither goes to the log, the settings or the tools' command lines.
 
 ## How it works
 
@@ -40,6 +44,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `spotify.go`: reads Spotify links and finds the same recording elsewhere. `spotify_conta.go`: the sign-in and the liked songs.
 - `audio.go`: the audio qualities on screen and the size prediction, from bitrates measured with ffmpeg.
 - `setup_windows.go`: the release's `webd-setup.exe` is `webd.exe` under another name. With "setup" in
   its name (or run as `webd setup`) it copies itself, downloads the tools, sets PATH and registers the app.

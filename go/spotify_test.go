@@ -89,10 +89,11 @@ func TestTelaSpotify(t *testing.T) {
 	dir := preparar(t)
 	fingirFerramentas()
 	CFG.Pasta = dir
+	CFG.Spotify = false
 	a := novoApp()
 	a.texto = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"
 	if a.enviar(); a.fase != "input" || a.aviso != t2("sp_off") {
-		t.Fatal("off by default", a.fase, a.aviso)
+		t.Fatal("turned off", a.fase, a.aviso)
 	}
 	CFG.Spotify = true
 	a.texto += " https://x.com/1"

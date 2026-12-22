@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-const VERSAO = "2.6-beta"
+const VERSAO = "2.6"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
-var ROOT, BIN, CONFIG, HIST, CACHE, LOG string
+var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA string
 
 func definirRaiz(r string) {
 	ROOT = r
@@ -25,6 +25,7 @@ func definirRaiz(r string) {
 	HIST = filepath.Join(r, "historico.json")
 	CACHE = filepath.Join(r, "cache")
 	LOG = filepath.Join(r, "webd.log")
+	CONTA = filepath.Join(r, "spotify.login")
 }
 
 // Config is config.json: editable by hand, and from the settings screen (^p).
@@ -52,14 +53,14 @@ type Config struct {
 	KbpsPadrao          int    `json:"kbps_padrao"`
 	Juntos              int    `json:"downloads_juntos"`
 	LimiteVelocidade    int    `json:"limite_mb_por_segundo"`
-	Spotify             bool   `json:"spotify_beta"`
+	Spotify             bool   `json:"spotify"`
 }
 
 func padrao() Config {
 	casa, _ := os.UserHomeDir()
 	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
-		GuardarHistorico: true, DuploClique: true, Repetido: "copia", AbaInicial: "auto",
+		GuardarHistorico: true, DuploClique: true, Spotify: true, Repetido: "copia", AbaInicial: "auto",
 		LegendaIdioma: "pt,en", AudioPadrao: "mp3", Juntos: 3}
 }
 
