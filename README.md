@@ -60,7 +60,7 @@ On Linux, install `wl-clipboard` or `xclip` to paste from the clipboard.
 ## Use
 
 `webd` on its own opens the screen above. Almost everything works with the mouse (buttons, tabs, and the
-shortcuts at the bottom) or with the keys: `^p` settings, `^l` language, `↑` history. To select text on that screen, hold Shift while dragging.
+shortcuts at the bottom) or with the keys: `^p` settings, `^l` language, `↑` history, `Backspace` held down clears the link. To select text on that screen, hold Shift while dragging.
 
 On the format list, a click selects and a double click downloads (you can turn that off in the
 settings). The rows under it are the container (mp4, mkv, webm…, or `Tab` / `Shift+Tab`) and `n` renames

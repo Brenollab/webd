@@ -46,6 +46,33 @@ func TestEntrada23(t *testing.T) {
 	}
 }
 
+// backspace held down clears the link; tapped, it takes one letter
+func TestApagar(t *testing.T) {
+	preparar(t)
+	a := novoApp()
+	a.texto = "https://a.com/123456789"
+	for range 8 {
+		a.tecla("\x08")
+		a.apagaT = a.apagaT.Add(-100 * time.Millisecond) // tapping
+	}
+	if a.texto != "https://a.com/1" {
+		t.Fatal(a.texto)
+	}
+	for range 5 {
+		a.tecla("\x08")
+	}
+	if a.texto != "" {
+		t.Fatal(a.texto)
+	}
+	a.fase, a.info, a.texto = "nome", &Info{}, "a long name" // the file name is edited, not cleared
+	for range 6 {
+		a.tecla("\x08")
+	}
+	if a.texto != "a lon" {
+		t.Fatal(a.texto)
+	}
+}
+
 // every download keeps its own file, whatever the name
 func TestEntregar(t *testing.T) {
 	dir := preparar(t)

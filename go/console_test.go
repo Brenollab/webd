@@ -166,7 +166,14 @@ func TestConsole(t *testing.T) {
 	t.Log("pronto:\n" + tela)
 	teclar(t, uint16(0x1B), "\x10") // esc, ^p
 	tela = esperarTexto(t, "file with the same name", 3*time.Second)
-	teclar(t, uint16(0x1B), "https://www.youtube.com/watch?v=dQw4w9WgXcQ 4k mkv", uint16(0x0D))
+	teclar(t, uint16(0x1B), strings.Repeat("k", 40))
+	esperarTexto(t, "kkkk", 3*time.Second)
+	for range 8 { // backspace held down, at the keyboard's repeat rate
+		teclar(t, "\x08")
+		time.Sleep(33 * time.Millisecond)
+	}
+	esperarTexto(t, "https://youtube.com/watch", 3*time.Second) // empty again
+	teclar(t, "https://www.youtube.com/watch?v=dQw4w9WgXcQ 4k mkv", uint16(0x0D))
 	esperarTexto(t, "%", 60*time.Second)
 
 	// closing the window mid-download: the link goes to webd.log and nothing stays running

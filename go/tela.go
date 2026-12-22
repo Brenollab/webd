@@ -394,6 +394,8 @@ type App struct {
 	cliqueY                  int    // last click on an option, to spot a double click
 	cliqueT                  time.Time
 	trocaT                   time.Time // last click that changed the screen
+	apagaT                   time.Time // last backspace
+	apagaN                   int       // backspaces in a row, as fast as a key held down
 	hs                       []atalho  // shortcuts drawn, clickable too
 	rodape                   int       // row of quadro where they start
 	linT, iniT, nT           int       // download list: row of quadro where it starts, first one shown, how many
@@ -1318,6 +1320,14 @@ func (a *App) tecla(k string) bool {
 		case k == "\x08":
 			if r := []rune(a.texto); len(r) > 0 {
 				a.texto = string(r[:len(r)-1])
+			}
+			// held down: the keyboard repeats it faster than anyone taps, so the whole link goes
+			if time.Since(a.apagaT) > 70*time.Millisecond {
+				a.apagaN = 0
+			}
+			a.apagaT = time.Now()
+			if a.apagaN++; a.apagaN >= 5 && f == "input" {
+				a.texto, a.aviso = "", ""
 			}
 		case k == "\x15": // ^u clears the line
 			a.texto = ""
