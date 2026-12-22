@@ -29,3 +29,5 @@ python/
 _tools/
 # go build keeps the old exe here while it is running
 *.exe~
+# old notes, only on this PC
+outros/
