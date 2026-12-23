@@ -134,12 +134,14 @@ func principal(args []string) int {
 	case contem([]string{"formatos", "formats", "-l"}, cmd):
 		mostrarAjuda()
 	case contem([]string{"instalar", "install"}, cmd):
+		certo := true
 		for _, p := range PROGS {
-			if achar(p) == "" {
-				instalar(p)
-			}
+			certo = (achar(p) != "" || instalar(p)) && certo
 		}
 		ferramentas("-")
+		if !certo {
+			return 1
+		}
 	case contem([]string{"ferramentas", "tools"}, cmd):
 		ferramentas("")
 	case contem([]string{"atualizar", "update"}, cmd):

@@ -144,6 +144,9 @@ default.
   only looks for the same song on other sites.
 - If `yt-dlp.exe` vanishes right after download, Windows Defender removed it (a known false
   positive). Add the `bin` folder to its exclusions.
+- **Reddit** works without signing in: videos, pictures and galleries. Adult posts need your browser login, and
+  for a gallery paste the full link, not the short one (`redd.it`, `/s/`).
+- **Browser login on Windows:** use Firefox. Chrome, Edge, Brave and Opera lock their cookies, so webd can't read them.
 - Links that failed or didn't finish are listed in `webd.log`, in webd's folder.
 
 ## Build

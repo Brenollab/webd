@@ -108,6 +108,7 @@ type Spec struct {
 	Tipo, Ext, Codec, FPS, Abr, Nav, Fmt, Palavras, Trf string
 	Nome, Temp                                          string      // chosen title; folder for half-written files
 	Tags                                                [][2]string // what the file says inside, over the site's
+	Fotos                                               []string    // direct addresses of a gallery, instead of the link
 	Altura, N                                           int
 	Mods                                                map[string]bool
 	ComVideo                                            bool

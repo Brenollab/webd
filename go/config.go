@@ -159,7 +159,9 @@ func salvarConfig() {
 	enc.SetIndent("", "  ")
 	if enc.Encode(CFG) == nil {
 		_ = os.MkdirAll(ROOT, 0o755)
-		_ = os.WriteFile(CONFIG, b.Bytes(), 0o644)
+		if os.WriteFile(CONFIG+".tmp", b.Bytes(), 0o644) == nil { // swapped in at once: a crash halfway loses nothing
+			_ = os.Rename(CONFIG+".tmp", CONFIG)
+		}
 	}
 }
 

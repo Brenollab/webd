@@ -44,6 +44,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `reddit.go`: reads Reddit posts through the page Reddit offers for embedding (`embed.reddit.com`), the only one open without a sign-in.
 - `spotify.go`: reads Spotify links and finds the same recording elsewhere. `spotify_conta.go`: the sign-in and the liked songs.
 - `audio.go`: the audio qualities on screen and the size prediction, from bitrates measured with ffmpeg.
 - `setup_windows.go`: the release's `webd-setup.exe` is `webd.exe` under another name. With "setup" in

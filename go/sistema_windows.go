@@ -131,7 +131,9 @@ func explorer(antes, alvo string) {
 }
 
 func abrirPasta(arq, pasta string) {
-	if st, err := os.Stat(arq); err == nil && !st.IsDir() {
+	if st, err := os.Stat(arq); err == nil && st.IsDir() {
+		explorer("", arq)
+	} else if err == nil {
 		explorer("/select,", arq)
 	} else {
 		explorer("", pasta)

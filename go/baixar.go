@@ -92,8 +92,9 @@ func iniciar(c *exec.Cmd, cb evento) (*bufio.Scanner, error) {
 	return sc, nil
 }
 
-// rodarYtdlp runs yt-dlp and draws one progress line (or sends events to cb).
-func rodarYtdlp(cmd []string, quieto bool, cb evento) resultado {
+// rodarYtdlp runs yt-dlp and draws one progress line (or sends events to cb). outro runs each time
+// one video of several is ready and the next one starts.
+func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func()) resultado {
 	c := comando(cmd[0], cmd[1:]...)
 	sc, err := iniciar(c, cb)
 	if err != nil {
@@ -104,6 +105,9 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento) resultado {
 		linha := strings.TrimRight(sc.Text(), "\r ")
 		switch {
 		case strings.HasPrefix(linha, "@T"):
+			if len(r.arquivos) > 0 {
+				outro()
+			}
 			if r.titulo != "" && !quieto {
 				nome := r.titulo
 				if len(r.arquivos) > 0 {
@@ -161,7 +165,7 @@ func baseGaleria(nav string) (cmd []string) {
 }
 
 func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
-	cmd := append(baseGaleria(s.Nav), "-d", pasta, "--sleep-request", "0.5")
+	cmd := append(baseGaleria(s.Nav), "--sleep-request", "0.5")
 	if s.N > 0 {
 		cmd = append(cmd, "--range", fmt.Sprintf("1-%d", s.N))
 	}
@@ -181,18 +185,28 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 	if !quieto {
 		fmt.Printf("  %s%s%s\n", BD, url, R)
 	}
-	c := comando(ou(achar("gallery-dl"), "gallery-dl"), append(cmd, url)...)
+	alvos := s.Fotos
+	if len(alvos) == 0 {
+		alvos = []string{url}
+		cmd = append(cmd, "-d", pasta)
+	} else {
+		if s.N > 0 {
+			alvos = alvos[:min(s.N, len(alvos))]
+		}
+		cmd = append(cmd, "-D", filepath.Join(pasta, "Reddit", nomeArq(s.Nome)))
+	}
+	c := comando(ou(achar("gallery-dl"), "gallery-dl"), append(cmd, alvos...)...)
 	sc, err := iniciar(c, cb)
 	if err != nil {
 		return resultado{erro: err.Error()}
 	}
 	n, erro, ultimo := 0, "", ""
 	for sc.Scan() {
-		linha := strings.TrimSpace(sc.Text())
+		linha := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "# ") // "# " marks one that was already there
 		if strings.Contains(linha, "][error]") {
 			p := strings.SplitN(linha, "]", 3)
 			erro = strings.TrimSpace(p[len(p)-1])
-		} else if linha != "" && !strings.HasPrefix(linha, "#") && !strings.HasPrefix(linha, "[") {
+		} else if linha != "" && !strings.HasPrefix(linha, "[") {
 			n, ultimo = n+1, linha
 			if cb != nil {
 				cb("galeria", n)
@@ -206,10 +220,19 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 	if cb != nil {
 		cb("fim", c.Process)
 	}
-	// the last saved path lets the UI point at the folder; the CLI shows the count
+	// the UI points at what was saved (the zip, the only picture or the folder); the CLI shows the count
 	arq := t("arquivos", "n", n)
 	if cb != nil && ultimo != "" {
 		arq = ultimo
+		dir := filepath.Dir(ultimo)
+		if n > 1 {
+			arq = dir
+		}
+		for _, e := range []string{"zip", "cbz"} {
+			if _, err := os.Stat(dir + "." + e); err == nil && s.Mods[e] {
+				arq = dir + "." + e
+			}
+		}
 	}
 	return resultado{ok, url, []string{arq}, erro}
 }
@@ -221,6 +244,24 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 	var r resultado
 	if cancelado == nil {
 		cancelado = func() bool { return false }
+	}
+	if err := os.MkdirAll(pasta, 0o755); err != nil {
+		return resultado{erro: t("pasta_nao") + ": " + pasta}
+	}
+	if reDRM.MatchString(url) {
+		return resultado{erro: t("drm")}
+	}
+	if p := lerReddit(url); p != nil {
+		switch {
+		case p.erro != "":
+			return resultado{erro: t(p.erro)}
+		case s.Tipo == "galeria" && p.url == "":
+			s.Fotos, s.Nome = p.fotos, p.titulo
+		case p.url == "":
+			return resultado{erro: t("rd_fotos")}
+		default:
+			url, s.Nome = p.url, ou(s.Nome, p.titulo)
+		}
 	}
 	// a single download is finished apart and only then handed over: yt-dlp would take an old file with
 	// the same name (another quality, another video) as this one, already done
@@ -247,17 +288,23 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			jeitos = append(jeitos, jeito{"", false})
 		}
 		var conv *conversao
+		var entregues []string
 		for _, j := range jeitos {
 			var cmd []string
 			cmd, conv = cmdYtdlp(s, url, pasta, j.info, j.rapido)
-			r = rodarYtdlp(cmd, quieto, cb)
+			r = rodarYtdlp(cmd, quieto, cb, func() {
+				if aparte && conv == nil { // the link had several: what is ready must survive a cancel
+					ja, _ := entregar(pasta, destino)
+					entregues = append(entregues, ja...)
+				}
+			})
 			// cached media links expire, so any failure there retries fresh
 			if r.ok || len(r.arquivos) > 0 || cancelado() || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
 				break
 			}
 		}
 		if len(r.arquivos) > 0 && !cancelado() { // one private video must not fail the rest of a playlist
-			if r.ok || !s.Mods["playlist"] {
+			if r.ok || len(r.arquivos) == 1 && !s.Mods["playlist"] {
 				r.erro = ""
 			}
 			r.ok = true
@@ -280,7 +327,10 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			r.ok, r.erro = false, ou(r.erro, t("sem_legenda"))
 		}
 		if r.ok && aparte && !cancelado() {
-			if r.arquivos, r.erro = entregar(pasta, destino); r.erro != "" || len(r.arquivos) == 0 {
+			var erro string
+			r.arquivos, erro = entregar(pasta, destino)
+			r.arquivos = append(entregues, r.arquivos...)
+			if r.erro = ou(erro, r.erro); erro != "" || len(r.arquivos) == 0 {
 				r.ok = false
 				r.erro = ou(r.erro, t(map[bool]string{true: "sem_legenda", false: "nao_tem"}[s.Tipo == "legenda"]))
 			}
@@ -360,10 +410,44 @@ func limparVelhos() {
 	}
 }
 
-// explicar swaps yt-dlp's long sign-in error for what to do about it.
+// reDRM: services whose films are all locked. Their pages have a trailer, which is not what was asked.
+var reDRM = regexp.MustCompile(`(?i)^(?:https?://)?(?:[\w-]+\.)*(?:netflix|primevideo|disneyplus|hbomax|max|hulu|paramountplus)\.com/|^(?:https?://)?tv\.apple\.com/`)
+
+// reNavTrancado: Chrome, Edge and the like lock their cookies on Windows.
+var reNavTrancado = regexp.MustCompile(`(?i)could not copy .* cookie database|failed to decrypt with DPAPI|could not find .* cookies database`)
+
+// errosComuns: what yt-dlp says, and the text that explains it. The first match wins.
+var errosComuns = []struct {
+	re    *regexp.Regexp
+	chave string
+}{
+	{regexp.MustCompile(`(?i)getaddrinfo failed|Failed to resolve|Name or service not known|name resolution|No address associated`), "e_internet"},
+	{regexp.MustCompile(`(?i)No space left on device`), "e_disco"},
+	{regexp.MustCompile(`(?i)in your country|from your location|geo.?restrict|IP address is blocked`), "e_pais"},
+	{regexp.MustCompile(`(?i)private video|video is private`), "e_privado"},
+	{regexp.MustCompile(`(?i)members.only|join this channel|premium members`), "e_membros"},
+	{regexp.MustCompile(`(?i)not currently live|is offline`), "e_offline"},
+	{regexp.MustCompile(`(?i)will begin in|premieres in`), "e_futuro"},
+	{regexp.MustCompile(`(?i)no video could be found in this tweet|there is no video in this post`), "e_semvideo"},
+	{regexp.MustCompile(`(?i)video is unavailable|video unavailable|no longer available|has been removed|HTTP Error (?:404|410)|404 Not Found`), "e_sumiu"},
+	{regexp.MustCompile(`^Unsupported URL`), "e_site"},
+}
+
+// explicar swaps yt-dlp's raw errors for what happened and what to do about it.
 func explicar(erro string) string {
+	if reNavTrancado.MatchString(erro) {
+		return t("nav_trancado")
+	}
+	if strings.HasPrefix(erro, "[DRM]") || strings.Contains(erro, "is DRM protected") {
+		return t("drm")
+	}
 	if strings.Contains(erro, "not a bot") {
 		return t("robo")
+	}
+	for _, e := range errosComuns {
+		if e.re.MatchString(erro) {
+			return t(e.chave)
+		}
 	}
 	if strings.Contains(erro, "confirm you") || strings.Contains(erro, "--cookies") {
 		return t("pede_login")

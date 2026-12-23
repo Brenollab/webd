@@ -203,10 +203,10 @@ func abasAjustes() []string {
 // NOME_LINGUA follows the order of OPCOES["lingua"].
 var NOME_LINGUA = []string{"English", "Português"}
 
-var PLATAFORMAS = [][2]string{{"spotify.com", "Spotify"}, {"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
+var PLATAFORMAS = [][2]string{{"spotify.com", "Spotify"}, {"spotify.link", "Spotify"}, {"youtube.com", "YouTube"}, {"youtu.be", "YouTube"},
 	{"x.com", "X / Twitter"}, {"twitter.com", "X / Twitter"}, {"instagram.com", "Instagram"},
 	{"threads.net", "Threads"}, {"threads.com", "Threads"}, {"tiktok.com", "TikTok"},
-	{"vimeo.com", "Vimeo"}, {"twitch.tv", "Twitch"}, {"reddit.com", "Reddit"},
+	{"vimeo.com", "Vimeo"}, {"twitch.tv", "Twitch"}, {"reddit.com", "Reddit"}, {"redd.it", "Reddit"},
 	{"facebook.com", "Facebook"}, {"soundcloud.com", "SoundCloud"},
 	{"bandcamp.com", "Bandcamp"}, {"pinterest.com", "Pinterest"}}
 
@@ -230,6 +230,15 @@ func corta(s string, n int) string {
 		r = r[:len(r)-1]
 	}
 	return string(r) + "…"
+}
+
+// semCasa shows the user's own folder as ~, but not one whose name only starts the same.
+func semCasa(p string) string {
+	casa, _ := os.UserHomeDir()
+	if resto, ok := strings.CutPrefix(p, casa); ok && casa != "" && (resto == "" || os.IsPathSeparator(resto[0])) {
+		return "~" + resto
+	}
+	return p
 }
 
 // cortaEsq: paths keep the end, which is the part that matters.
@@ -658,6 +667,10 @@ func (a *App) sondar() {
 		return
 	}
 	gen, link := a.gen, a.urls[0]
+	if reDRM.MatchString(link) {
+		a.mostrarErro(t("drm"), false)
+		return
+	}
 	a.fase, a.aviso = "probe", ""
 	a.apagarInfo()
 	base := []string{"-J", "--flat-playlist", "--no-playlist", "--no-warnings",
@@ -730,6 +743,23 @@ func (a *App) sondar() {
 	}
 
 	go func() {
+		titulo := ""
+		if p := lerReddit(link); p != nil {
+			if p.url == "" {
+				a.mu.Lock()
+				defer a.mu.Unlock()
+				switch {
+				case gen != a.gen:
+				case p.erro != "":
+					a.mostrarErro(t(p.erro), false)
+					marcar(link, "erro", a.erro)
+				default:
+					a.escolher(Info{Title: p.titulo, Type: "galeria", PlaylistCount: len(p.fotos)})
+				}
+				return
+			}
+			link, titulo = p.url, p.titulo
+		}
 		foto := reFoto.MatchString(link)
 		if foto {
 			if achou, vale := fotos(); achou || !vale {
@@ -767,6 +797,7 @@ func (a *App) sondar() {
 			return
 		}
 		if ok {
+			inf.Title = ou(titulo, inf.Title)
 			// saved so the download skips a second extraction (yt-dlp --load-info-json)
 			os.MkdirAll(CACHE, 0o755)
 			if f, err := os.CreateTemp(CACHE, "webd-*.json"); err == nil {
@@ -791,7 +822,7 @@ func (a *App) sondar() {
 			ult = depois
 		}
 		a.mostrarErro(explicar(ou(strings.TrimSpace(ult), "?")), !foto && !SEM_FOTO.MatchString(errS))
-		marcar(link, "erro", a.erro)
+		marcar(a.urls[0], "erro", a.erro)
 		if comJS == nil && plataforma(link) == "YouTube" && RETENTAR.MatchString(errS) {
 			a.pedir("deno", a.sondar)
 		}
@@ -1212,6 +1243,9 @@ func (a *App) concluir() {
 				arq = tf.res.arquivos[n-1]
 				if st, err := os.Stat(arq); err == nil && n == 1 && len(a.tarefas) == 1 {
 					det = semTam(tf.prog.rot) + " · " + tam(float64(st.Size()))
+					if st.IsDir() {
+						det = semTam(tf.prog.rot) + " · " + t("arquivos", "n", tf.prog.arqs)
+					}
 				}
 			}
 			erro = ou(erro, tf.res.erro) // part of a playlist
@@ -1304,11 +1338,7 @@ func (a *App) valor(k string) string {
 	case string:
 		switch {
 		case k == "pasta":
-			casa, _ := os.UserHomeDir()
-			if casa != "" && strings.HasPrefix(x, casa) {
-				x = "~" + x[len(casa):]
-			}
-			return cortaEsq(x, 24)
+			return cortaEsq(semCasa(x), 24)
 		case x == "":
 			return tx("nenhum")
 		}
@@ -1386,11 +1416,7 @@ func (a *App) painelAjustes(cols int) []linha {
 		itens = append(itens, [2]string{rot, a.valor(aj.chave)})
 	}
 	out := caixaLista(a.abaAj, itens, a.selAj, cols)
-	arq := CONFIG
-	if casa, _ := os.UserHomeDir(); casa != "" && strings.HasPrefix(arq, casa) {
-		arq = "~" + arq[len(casa):]
-	}
-	return append(out, linha{}, linha{{cortaEsq(tx("salvo_em", "x", arq), cols-4), DM}})
+	return append(out, linha{}, linha{{cortaEsq(tx("salvo_em", "x", semCasa(CONFIG)), cols-4), DM}})
 }
 
 // caixaLista: the settings box, with its tabs on the top border and label/value rows.
@@ -2105,11 +2131,7 @@ func (a *App) quadro(cols, rows int) []linha {
 		if r.n > 1 {
 			topo = tx("prontos", "ok", r.ok, "n", r.n)
 		}
-		arq := r.arq
-		if casa, _ := os.UserHomeDir(); casa != "" {
-			arq = strings.ReplaceAll(arq, casa, "~")
-		}
-		linhas = append(linhas, linha{{topo, BD}, {tx("onde"), ""}}, linha{{cortaEsq(arq, min(cols-4, 70)), DM}})
+		linhas = append(linhas, linha{{topo, BD}, {tx("onde"), ""}}, linha{{cortaEsq(semCasa(r.arq), min(cols-4, 70)), DM}})
 		if r.det != "" {
 			linhas = append(linhas, linha{{r.det, DM}})
 		}

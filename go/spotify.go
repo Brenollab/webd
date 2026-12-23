@@ -48,7 +48,7 @@ const (
 
 var FONTES = []string{"ytsearch10:", "scsearch10:"}
 
-var reSpotify = regexp.MustCompile(`(?i)^(?:https?://)?open\.spotify\.com/`)
+var reSpotify = regexp.MustCompile(`(?i)^(?:https?://)?(?:open\.spotify\.com|spotify\.link)/`)
 var reSpotID = regexp.MustCompile(`open\.spotify\.com/(?:[^/?#]+/)*?(track|album|playlist|artist)/([A-Za-z0-9]{22})`)
 var reNext = regexp.MustCompile(`(?s)<script id="__NEXT_DATA__"[^>]*>(.*?)</script>`)
 var reTotal = regexp.MustCompile(`music:song_count" content="(\d+)"`)
@@ -69,6 +69,15 @@ func pagina(url string) ([]byte, error) {
 }
 
 func lerSpotify(link string) (Info, []faixa, error) {
+	if strings.Contains(link, "spotify.link/") { // the short link phones share: it redirects to the real one
+		resp, cancel, err := get("https://"+link[strings.Index(link, "spotify.link/"):], 20*time.Second)
+		if err != nil {
+			return Info{}, nil, errors.New(t("erro_rede", "x", err))
+		}
+		link = resp.Request.URL.String()
+		resp.Body.Close()
+		cancel()
+	}
 	if reCurtidas.MatchString(link) {
 		return lerCurtidas()
 	}
