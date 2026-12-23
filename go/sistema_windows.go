@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -180,6 +181,9 @@ var (
 
 // areaTransf: the clipboard text, or "" on any failure.
 func areaTransf() string {
+	// opened and closed by the same thread, or it stays locked for every other program
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if r, _, _ := user32.NewProc("OpenClipboard").Call(0); r == 0 {
 		return ""
 	}
@@ -223,6 +227,10 @@ func porNoPath(tirar bool) {
 	}
 	defer k.Close()
 	atual, tipo, err := k.GetStringValue("Path")
+	if err != nil && err != registry.ErrNotExist { // unreadable: writing would erase it
+		println2(RD + err.Error() + R)
+		return
+	}
 	if err != nil {
 		atual, tipo = "", registry.EXPAND_SZ
 	}

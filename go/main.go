@@ -46,7 +46,9 @@ func cli(args []string) int {
 		case a == "-F":
 			listar = true
 		case ehURL(a):
-			urls = append(urls, a)
+			if !slices.Contains(urls, a) { // the same link twice would fight over the same files
+				urls = append(urls, a)
+			}
 		default:
 			palavras = append(palavras, a)
 		}
@@ -59,18 +61,18 @@ func cli(args []string) int {
 		fmt.Printf("  %s%s%s\n", RD, t("pasta_sist"), R)
 		return 2
 	}
-	if listar {
-		for _, u := range urls {
-			listarFormatos(u)
-		}
-		return 0
-	}
 	s, erros := montar(palavras, fmtID)
 	for _, e := range erros {
 		fmt.Printf("  %s%s%s\n", RD, e, R)
 	}
 	if len(erros) > 0 {
 		return 2
+	}
+	if listar {
+		for _, u := range urls {
+			listarFormatos(u, s.Nav)
+		}
+		return 0
 	}
 	var spot []string
 	urls = slices.DeleteFunc(urls, func(u string) bool {
@@ -104,7 +106,12 @@ func expandir(p string) string {
 		}
 		p = p[:i] + v + p[j+1:]
 	}
-	return os.ExpandEnv(p)
+	return os.Expand(p, func(v string) string {
+		if x, ok := os.LookupEnv(v); ok {
+			return x
+		}
+		return "$" + v // a folder may have a $ in its name
+	})
 }
 
 func principal(args []string) int {

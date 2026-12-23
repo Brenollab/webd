@@ -12,7 +12,7 @@ __pycache__/
 *.tmp
 
 # Saved folder and language of webd
-config.json
+config.json*
 _ref/
 webd.log
 # 1.13 stays only on this PC

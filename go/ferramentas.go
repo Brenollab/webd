@@ -168,6 +168,8 @@ func baixarUmaVez(url, destino, sha string) error {
 	}
 	defer cancel()
 	defer resp.Body.Close()
+	parou := time.AfterFunc(time.Minute, cancel) // a dead connection would wait forever
+	defer parou.Stop()
 	f, err := os.Create(tmp)
 	if err != nil {
 		return err
@@ -176,6 +178,7 @@ func baixarUmaVez(url, destino, sha string) error {
 	ultimo := time.Time{}
 	for {
 		n, errL := resp.Body.Read(buf)
+		parou.Reset(time.Minute)
 		if n > 0 {
 			if _, err := f.Write(buf[:n]); err != nil {
 				f.Close()
@@ -257,7 +260,7 @@ func asset(prog string) (string, string) {
 }
 
 func roda(exe string, args ...string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute) // the antivirus reads it all the first time
 	defer cancel()
 	c := exec.CommandContext(ctx, exe, args...)
 	prepararFilho(c) // away from webd's console: the full-screen UI may be on it
@@ -511,6 +514,9 @@ func estado(prog string) (string, string) {
 		remoto = rel.Tag
 	case "ffmpeg":
 		lerJSON(API_FFMPEG, &rel)
+		if data(local) == "" { // a numbered release, from the PC: nothing to compare
+			return local, "sem_rede"
+		}
 		local, remoto = data(local), data(ou(rel.Nome, rel.Data))
 	case "deno":
 		lerJSON(API_DENO, &rel)
@@ -611,10 +617,16 @@ func remover() {
 	}
 	r := perguntar("  " + YL + t("remover_q", "x", fmt.Sprintf("%.0f MB", float64(total)/1048576)) + R)
 	if contem([]string{"s", "y", "sim", "yes"}, r) {
+		certo := true
 		for _, p := range PROGS {
-			apagarFerramenta(p)
+			if apagarFerramenta(p) != nil {
+				certo = false
+				fmt.Printf("  %s%s%s\n", RD, tx("em_uso", "x", p), R)
+			}
 		}
-		fmt.Printf("  %s✓%s %s\n", GR, R, t("removido"))
+		if certo {
+			fmt.Printf("  %s✓%s %s\n", GR, R, t("removido"))
+		}
 	} else {
 		fmt.Printf("  %s%s%s\n", DM, t("cancelado"), R)
 	}

@@ -170,9 +170,11 @@ func nomeArq(s string) string {
 		}
 		return r
 	}, PROIBIDOS.Replace(s))
-	if r := []rune(s); len(r) > 100 {
-		s = string(r[:100])
+	r := []rune(s)
+	for len(r) > 100 || (!WIN && len(string(r)) > 180) { // no longer than cmdYtdlp lets a title be
+		r = r[:len(r)-1]
 	}
+	s = string(r)
 	s = strings.Trim(s, " .") // also keeps ".." from leaving the folder
 	if s == "" || regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\.|$)`).MatchString(s) {
 		return "_" + s
@@ -399,7 +401,11 @@ func spotifyCLI(links []string, s Spec, pasta string) bool {
 			certo = false
 			continue
 		}
-		fmt.Printf("  %s%s%s  %s\n", BD, info.Title, R, DM+t("sp_faixas", "n", len(fs))+R)
+		n := strconv.Itoa(len(fs))
+		if info.PlaylistCount > len(fs) { // the public page stops at 100
+			n = fmt.Sprintf("%d/%d", len(fs), info.PlaylistCount)
+		}
+		fmt.Printf("  %s%s%s  %s\n", BD, info.Title, R, DM+t("sp_faixas", "n", n)+R)
 		for _, f := range fs {
 			marcar(f.url, "fila", "")
 			s.Temp = pastaTemp(f.url, s.Palavras+"|"+pasta)

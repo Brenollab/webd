@@ -348,14 +348,19 @@ type conversao struct {
 // solver (~6 s less on YouTube); executar() retries with it when refused.
 func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversao) {
 	plist := s.Mods["playlist"]
+	// file names stop at 255 bytes on Linux, and whole paths at 260 letters on most Windows
+	titulo, curto := "%(title).120s", "%(title).80s"
+	if !WIN {
+		titulo, curto = "%(title).180B", "%(title).180B"
+	}
 	var saida string
 	switch {
 	case plist:
-		saida = filepath.Join(pasta, "%(playlist&{}|)s", "%(playlist_index&{:02d} - |)s%(title)s.%(ext)s")
+		saida = filepath.Join(pasta, "%(playlist&{}|)s", "%(playlist_index&{:02d} - |)s"+titulo+".%(ext)s")
 	case s.Tipo == "tr":
-		saida = filepath.Join(pasta, "%(title).80s", "%(title).80s.%(ext)s")
+		saida = filepath.Join(pasta, curto, curto+".%(ext)s")
 	default:
-		saida = filepath.Join(pasta, "%(title)s.%(ext)s")
+		saida = filepath.Join(pasta, titulo+".%(ext)s")
 	}
 	var extra []string
 	if s.Temp != "" { // yt-dlp ignores -P when -o is absolute
@@ -476,7 +481,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		c = append(c, "--embed-metadata", "--embed-chapters")
 	}
 	if m["+legenda"] && tipo == "video" {
-		c = append(append(c, flagsLegenda()...), "--embed-subs")
+		c = append(append(c, flagsLegenda()...), "--embed-subs", "--compat-options", "no-keep-subs") // inside the video only
 	}
 	if m["+capa"] {
 		c = append(c, "--embed-thumbnail", "--embed-metadata")

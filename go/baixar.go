@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -200,7 +201,7 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 			}
 		}
 	}
-	ok := c.Wait() == nil
+	ok := c.Wait() == nil || (n > 0 && erro != "") // one broken picture must not fail the rest
 	soltar(c.Process)
 	if cb != nil {
 		cb("fim", c.Process)
@@ -342,12 +343,19 @@ func pastaTemp(url, pedido string) string {
 	return filepath.Join(CACHE, "parcial", hex.EncodeToString(soma[:6]))
 }
 
-// limparVelhos drops the pieces of failed downloads nobody resumed in a week.
+// limparVelhos drops the pieces of failed downloads nobody resumed in a week, and the probes a
+// closed window left behind.
 func limparVelhos() {
 	itens, _ := os.ReadDir(filepath.Join(CACHE, "parcial"))
 	for _, it := range itens {
 		if i, err := it.Info(); err == nil && time.Since(i.ModTime()) > 7*24*time.Hour {
 			os.RemoveAll(filepath.Join(CACHE, "parcial", it.Name()))
+		}
+	}
+	itens, _ = os.ReadDir(CACHE)
+	for _, it := range itens {
+		if i, err := it.Info(); err == nil && strings.HasPrefix(it.Name(), "webd-") && time.Since(i.ModTime()) > 24*time.Hour {
+			os.Remove(filepath.Join(CACHE, it.Name()))
 		}
 	}
 }
@@ -434,14 +442,16 @@ func trechosJSON3(arq string) ([]trecho, error) {
 	return out, nil
 }
 
+// travaTr: a transcript converts every caption file in the folder, so one download at a time
 var travaTr sync.Mutex
 
 // converterTranscricoes: json3 captions → [HH:MM:SS] text in md/txt/json.
 // Languages with the same text collapse into one file.
 func converterTranscricoes(trf, pasta string, desde time.Time) int {
-	travaTr.Lock()
-	defer travaTr.Unlock()
-	arqs, _ := filepath.Glob(filepath.Join(pasta, "*", "*.json3"))
+	arqs, _ := fs.Glob(os.DirFS(pasta), "*/*.json3") // the folder's own name may have [ ]
+	for i := range arqs {
+		arqs[i] = filepath.Join(pasta, arqs[i])
+	}
 	sort.Slice(arqs, func(i, j int) bool {
 		di, dj := filepath.Dir(arqs[i]), filepath.Dir(arqs[j])
 		if di != dj {
@@ -520,6 +530,10 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 	if s.Tipo != "galeria" {
 		s.Temp = pastaTemp(url, s.Palavras+"|"+s.Fmt+"|"+pasta)
 	}
+	if s.Tipo == "tr" {
+		travaTr.Lock()
+		defer travaTr.Unlock()
+	}
 	r := executar(s, url, pasta, quieto, nil, "", nil)
 	if r.ok && s.Temp != "" {
 		os.RemoveAll(s.Temp)
@@ -594,9 +608,16 @@ func baixar(urls []string, s Spec, pasta string, jobs int) bool {
 	return ok == len(urls)
 }
 
-func listarFormatos(url string) {
+func listarFormatos(url, nav string) {
 	if garantir("yt-dlp") {
-		c := comando(achar("yt-dlp"), "-F", "-q", "--no-playlist", "--no-warnings", url)
+		args := []string{"-F", "-q", "--no-playlist", "--no-warnings"}
+		if nav != "" {
+			args = append(args, "--cookies-from-browser", nav)
+		}
+		if d := achar("deno"); d != "" {
+			args = append(args, "--js-runtimes", "deno:"+d)
+		}
+		c := comando(achar("yt-dlp"), append(args, url)...)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
 		c.Run()
 	}

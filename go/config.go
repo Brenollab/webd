@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const VERSAO = "2.6"
+const VERSAO = "2.6.1"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
 var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA string
@@ -117,8 +117,11 @@ func carregarConfig() {
 	novo, mexeu := padrao(), false
 	bruto := map[string]json.RawMessage{}
 	dados, err := os.ReadFile(CONFIG)
+	dados = bytes.TrimPrefix(dados, []byte("\ufeff")) // some editors add it
 	if err != nil || json.Unmarshal(dados, &bruto) != nil {
-		mexeu = true
+		if mexeu = true; len(dados) > 0 { // a typo while editing by hand must not lose every setting
+			_ = os.WriteFile(CONFIG+".bak", dados, 0o644)
+		}
 	}
 	if h, ok := bruto["historico"]; ok { // 1.14 kept the history inside config.json
 		if _, err := os.Stat(HIST); err != nil {

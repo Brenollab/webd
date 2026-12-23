@@ -234,11 +234,14 @@ func corta(s string, n int) string {
 
 // cortaEsq: paths keep the end, which is the part that matters.
 func cortaEsq(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n || n < 2 {
+	if larg(s) <= n || n < 2 {
 		return s
 	}
-	return "…" + string(r[len(r)-(n-1):])
+	r := []rune(s)
+	for larg(string(r)) > n-1 { // measured: Japanese or Korean letters take two cells
+		r = r[1:]
+	}
+	return "…" + string(r)
 }
 
 func quebra(s string, n int) []string {
@@ -400,7 +403,6 @@ type App struct {
 	selT                     int
 	vagas                    chan struct{}
 	fimT                     sync.WaitGroup
-	umaTr                    sync.Mutex // transcripts convert every caption file in the folder: one at a time
 	res                      resTela
 	infoArq, clip            string
 	ultimo                   []string // rows on screen now
@@ -1091,8 +1093,8 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 		<-vagas
 	}()
 	if tf.spec.Tipo == "tr" {
-		a.umaTr.Lock()
-		defer a.umaTr.Unlock()
+		travaTr.Lock()
+		defer travaTr.Unlock()
 	}
 	cancelada := func() bool {
 		a.mu.Lock()
@@ -1362,6 +1364,18 @@ func (a *App) mudar(k string, passo int) {
 	salvarConfig()
 }
 
+// recarregar reads config.json again and applies what the App keeps a copy of.
+func (a *App) recarregar() {
+	antes := CFG
+	carregarConfig()
+	if CFG.KbpsPadrao != antes.KbpsPadrao {
+		a.kbps = CFG.KbpsPadrao
+	}
+	if CFG.Juntos != antes.Juntos {
+		a.vagas = make(chan struct{}, CFG.Juntos)
+	}
+}
+
 func (a *App) painelAjustes(cols int) []linha {
 	var itens [][2]string
 	for _, aj := range AJUSTES[a.abaAj] {
@@ -1602,7 +1616,7 @@ func (a *App) tecla(k string) bool {
 			a.abrirAjustes((a.abaAj + n - 1) % n)
 			return true
 		case "\x1b":
-			carregarConfig() // hand edits made meanwhile count too
+			a.recarregar() // hand edits made meanwhile count too
 			a.voltar(false)
 			return true
 		}
@@ -1706,7 +1720,7 @@ func (a *App) tecla(k string) bool {
 				a.texto = hist[a.histI]
 			}
 		case k == "\x10" && f == "input": // ^p
-			carregarConfig()
+			a.recarregar()
 			a.abrirAjustes(0)
 		case k == "\x0c" && f == "input": // ^l
 			CFG.Lingua = map[string]string{"pt": "en", "en": "pt"}[CFG.Lingua]
@@ -1716,7 +1730,10 @@ func (a *App) tecla(k string) bool {
 			if ehURL(cola) && a.texto != "" && !strings.HasSuffix(a.texto, " ") { // one more link, not the end of the last one
 				a.texto += " "
 			}
-			if f == "conta" { // a new Client ID takes the place of the old one
+			if f == "pasta" {
+				cola = strings.TrimSpace(k[6:]) // a folder name may have two spaces in a row
+			}
+			if f == "conta" || (f == "pasta" && filepath.IsAbs(expandir(cola))) { // takes the place of the old one
 				a.texto = ""
 			}
 			a.texto += cola
