@@ -1,6 +1,11 @@
 <div align="center">
 
-# webd
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo-light.svg">
+    <img src="docs/logo-dark.svg" alt="webd" width="272">
+  </picture>
+</h1>
 
 **Paste a link, pick a format, done.**<br>
 A lightweight video, audio, subtitle and image downloader for the terminal, written in Go.
