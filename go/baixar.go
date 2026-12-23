@@ -60,6 +60,9 @@ type resultado struct {
 	titulo   string
 	arquivos []string
 	erro     string
+	nota     string      // said along with the success
+	ids      []string    // what yt-dlp calls each file's video, in the order of arquivos
+	proc     *os.Process // still in vivos: a live that stopped halfway, with its file to be saved
 }
 
 func num(x string) float64 {
@@ -89,24 +92,50 @@ func iniciar(c *exec.Cmd, cb evento) (*bufio.Scanner, error) {
 	}
 	sc := bufio.NewScanner(pr)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
+	sc.Split(linhasCR)
 	return sc, nil
 }
 
 // rodarYtdlp runs yt-dlp and draws one progress line (or sends events to cb). outro runs each time
 // one video of several is ready and the next one starts.
-func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func()) resultado {
+func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func(resultado)) resultado {
 	c := comando(cmd[0], cmd[1:]...)
 	sc, err := iniciar(c, cb)
 	if err != nil {
 		return resultado{erro: err.Error()}
 	}
 	var r resultado
+	vivo, gravou, id := false, false, ""
 	for sc.Scan() {
 		linha := strings.TrimRight(sc.Text(), "\r ")
+		x, ehTempo := lerTempo(linha)
 		switch {
+		case ehTempo:
+			if vivo && !gravou {
+				gravou = true
+				marcarVivo(c.Process, true)
+			}
+			if cb != nil {
+				cb("tempo", x)
+			} else if !quieto {
+				aviso := ""
+				if vivo {
+					aviso = "  ·  " + t("live_parar")
+				}
+				fmt.Printf("\r    %s%s%s%s\033[K", DM, x, aviso, R)
+			}
+		case strings.HasPrefix(linha, "@V"):
+			if vivo = linha == "@VTrue"; cb != nil {
+				cb("vivo", vivo)
+			}
+		case strings.HasPrefix(linha, "@A"):
+			id = linha[2:]
+			if site, resto, ok := strings.Cut(id, " "); ok { // as in yt-dlp's own archive
+				id = strings.ToLower(site) + " " + resto
+			}
 		case strings.HasPrefix(linha, "@T"):
 			if len(r.arquivos) > 0 {
-				outro()
+				outro(r)
 			}
 			if r.titulo != "" && !quieto {
 				nome := r.titulo
@@ -136,13 +165,18 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func()) resultado {
 				barra(d.feito, d.total, d.vel, d.eta)
 			}
 		case strings.HasPrefix(linha, "@F"):
-			r.arquivos = append(r.arquivos, linha[2:])
+			r.arquivos, r.ids = append(r.arquivos, linha[2:]), append(r.ids, id)
 		case strings.Contains(linha, "ERROR:"):
 			r.erro = strings.TrimSpace(strings.SplitN(linha, "ERROR:", 2)[1])
 		}
 	}
 	r.ok = c.Wait() == nil
 	soltar(c.Process)
+	if gravou && !r.ok {
+		r.proc = c.Process
+	} else if gravou {
+		marcarVivo(c.Process, false)
+	}
 	if cb != nil {
 		cb("fim", c.Process)
 	}
@@ -158,10 +192,7 @@ func baseGaleria(nav string) (cmd []string) {
 			cmd = append(cmd, "-c", cfg)
 		}
 	}
-	if nav != "" {
-		cmd = append(cmd, "--cookies-from-browser", nav)
-	}
-	return cmd
+	return append(cmd, login(nav)...)
 }
 
 func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
@@ -234,7 +265,7 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 			}
 		}
 	}
-	return resultado{ok, url, []string{arq}, erro}
+	return resultado{ok: ok, titulo: url, arquivos: []string{arq}, erro: erro}
 }
 
 // executar downloads one link with a spec. Tries the fastest way first: cached probe info,
@@ -288,16 +319,35 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			jeitos = append(jeitos, jeito{"", false})
 		}
 		var conv *conversao
-		var entregues []string
+		var entregues, jaTem []string
+		chave := ""
+		if s.Mods["playlist"] && CFG.GuardarHistorico && (s.Tipo == "video" || s.Tipo == "audio") {
+			chave = chaveBaixados(s, url, pasta)
+			if s.Pular, jaTem = jaBaixados(chave); s.Pular != "" {
+				defer os.Remove(s.Pular)
+			}
+		}
 		for _, j := range jeitos {
 			var cmd []string
 			cmd, conv = cmdYtdlp(s, url, pasta, j.info, j.rapido)
-			r = rodarYtdlp(cmd, quieto, cb, func() {
+			r = rodarYtdlp(cmd, quieto, cb, func(rp resultado) {
 				if aparte && conv == nil { // the link had several: what is ready must survive a cancel
 					ja, _ := entregar(pasta, destino)
 					entregues = append(entregues, ja...)
 				}
+				if chave != "" && conv == nil {
+					guardarBaixados(chave, rp.ids, rp.arquivos)
+				}
 			})
+			if r.proc != nil { // a live that was stopped, or dropped
+				defer marcarVivo(r.proc, false)
+				if !cancelado() {
+					if r.arquivos = salvarLive(s, pasta, cb); len(r.arquivos) == 0 {
+						r.erro = t("live_nada")
+					}
+				}
+				break // never again: it would start another recording
+			}
 			// cached media links expire, so any failure there retries fresh
 			if r.ok || len(r.arquivos) > 0 || cancelado() || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
 				break
@@ -309,7 +359,7 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			}
 			r.ok = true
 		}
-		if r.ok && conv != nil {
+		if r.ok && conv != nil && !fechando.Load() {
 			if cb != nil {
 				cb("convertendo", conv.ext)
 			}
@@ -322,6 +372,11 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 				}
 			}
 			r.arquivos = novos
+		}
+		if chave != "" && len(r.arquivos) > 0 && (conv == nil || r.ok) {
+			guardarBaixados(chave, r.ids, r.arquivos)
+		} else if chave != "" && r.ok && len(jaTem) > 0 {
+			r.arquivos, r.nota = jaTem[:1], t("ja_tem")
 		}
 		if r.ok && s.Tipo == "tr" && converterTranscricoes(s.Trf, pasta, inicio) == 0 {
 			r.ok, r.erro = false, ou(r.erro, t("sem_legenda"))
@@ -638,6 +693,8 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 		okLinha(nome)
 		if r.erro != "" { // part of a playlist
 			falha(r.erro)
+		} else if r.nota != "" {
+			fmt.Printf("    %s%s%s\n", DM, r.nota, R)
 		}
 	default:
 		if r.titulo == "" {
@@ -695,9 +752,7 @@ func baixar(urls []string, s Spec, pasta string, jobs int) bool {
 func listarFormatos(url, nav string) {
 	if garantir("yt-dlp") {
 		args := []string{"-F", "-q", "--no-playlist", "--no-warnings"}
-		if nav != "" {
-			args = append(args, "--cookies-from-browser", nav)
-		}
+		args = append(args, login(nav)...)
 		if d := achar("deno"); d != "" {
 			args = append(args, "--js-runtimes", "deno:"+d)
 		}

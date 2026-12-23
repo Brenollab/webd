@@ -268,9 +268,7 @@ func escolherFaixa(f faixa, cs []candidato) (melhor *candidato, oficial bool) {
 // buscar asks a site for candidates.
 func buscar(fonte, texto, nav string, cb evento) ([]candidato, string) {
 	args := []string{"-J", "--flat-playlist", "--no-warnings", "--no-js-runtimes", "--cache-dir", filepath.Join(CACHE, "yt-dlp")}
-	if nav != "" {
-		args = append(args, "--cookies-from-browser", nav)
-	}
+	args = append(args, login(nav)...)
 	c := comando(achar("yt-dlp"), append(args, fonte+texto)...)
 	var so, se bytes.Buffer
 	c.Stdout, c.Stderr = &so, &se

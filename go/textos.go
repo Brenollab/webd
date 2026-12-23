@@ -64,6 +64,13 @@ var TXT = map[string]map[string]string{
 		"nao_tem":      "o site não oferece isso nesse link",
 		"so_galeria":   "{x} só vale com galeria",
 		"tchau":        "até mais",
+		"corte_ruim":   "{x}: o fim do trecho tem de vir depois do começo",
+		"so_lista":     "{x} escolhe vídeos de playlist, não vale com galeria",
+		"so_corte":     "o trecho {x} só vale com vídeo ou áudio",
+		"live_parar":   "Ctrl+C para e guarda",
+		"live_nada":    "a live parou antes de gravar alguma coisa",
+		"ja_tem":       "você já tem todos. para baixar de novo, apague os arquivos",
+		"cookies_nao":  "isso não é um cookies.txt: exporte pelo navegador no formato Netscape",
 		"rd_texto":     "esse post do Reddit não tem vídeo nem foto",
 		"e_internet":   "não achei esse site: confira a internet e o link",
 		"e_disco":      "acabou o espaço no disco",
@@ -78,10 +85,10 @@ var TXT = map[string]map[string]string{
 		"rd_curto":     "esse link curto do Reddit não mostra o post todo: abra no navegador e cole o link inteiro",
 		"rd_fotos":     "esse post do Reddit só tem fotos: use galeria",
 		"drm":          "esse site tranca os vídeos e músicas (DRM): o webd não baixa",
-		"nav_trancado": "não deu para ler o login desse navegador. No Windows, Chrome, Edge, Brave e Opera trancam os cookies: entre no site pelo Firefox e escolha firefox em ajustes, rede",
+		"nav_trancado": "não deu para ler o login desse navegador. No Windows, Chrome, Edge, Brave e Opera trancam os cookies: entre no site pelo Firefox e escolha firefox em ajustes, rede. Ou use um arquivo cookies.txt",
 		"log_fechou":   "webd fechado",
 		"pede_login": "o site pediu login: repita com o nome do seu navegador, " +
-			"ex.  LINK firefox  (usa os cookies dele), ou ligue em ajustes, rede",
+			"ex.  LINK firefox  (usa os cookies dele), ou ligue o login em ajustes, rede",
 		"robo": "o YouTube está limitando esta internet por enquanto: espere um pouco e tente de novo, " +
 			"ou ligue o login pelo navegador em ajustes, rede",
 		"sp_off":       "para usar links do Spotify, ligue \"links do Spotify\" em ajustes, áudio",
@@ -169,6 +176,13 @@ var TXT = map[string]map[string]string{
 		"nao_tem":      "the site doesn't offer that for this link",
 		"so_galeria":   "{x} only works with gallery",
 		"tchau":        "bye",
+		"corte_ruim":   "{x}: the part must end after it starts",
+		"so_lista":     "{x} picks videos of a playlist: it doesn't work with gallery",
+		"so_corte":     "the part {x} only works with video or audio",
+		"live_parar":   "Ctrl+C stops and keeps it",
+		"live_nada":    "the live stopped before anything was recorded",
+		"ja_tem":       "you already have them all. to download again, delete the files",
+		"cookies_nao":  "that isn't a cookies.txt: export it from the browser in the Netscape format",
 		"rd_texto":     "that Reddit post has no video or picture",
 		"e_internet":   "couldn't find that site: check your internet and the link",
 		"e_disco":      "the disk is full",
@@ -183,7 +197,7 @@ var TXT = map[string]map[string]string{
 		"rd_curto":     "that short Reddit link hides part of the post: open it in the browser and paste the full link",
 		"rd_fotos":     "that Reddit post only has pictures: use gallery",
 		"drm":          "that site locks its videos and songs (DRM): webd doesn't download them",
-		"nav_trancado": "couldn't read that browser's sign-in. On Windows, Chrome, Edge, Brave and Opera lock their cookies: sign in to the site on Firefox and pick firefox in settings, network",
+		"nav_trancado": "couldn't read that browser's sign-in. On Windows, Chrome, Edge, Brave and Opera lock their cookies: sign in to the site on Firefox and pick firefox in settings, network. Or use a cookies.txt file",
 		"log_fechou":   "webd closed",
 		"pede_login": "the site asked to sign in: retry with your browser's name, " +
 			"e.g.  LINK firefox  (uses its cookies), or turn it on in settings, network",
@@ -255,7 +269,8 @@ var AJUDA = map[string][]grupoAjuda{
 		{CY, "imagem", []string{"capa [jpg|png|webp]",
 			"galeria [zip|cbz|10|50|meta|grandes|refazer]"}},
 		{YL, "extras", []string{"playlist  ·  +legenda  +capa  +capitulos  ·  capitulos (divide)",
-			"sem-patrocinio  ·  live  ·  chrome edge firefox brave opera (seu login)"}},
+			"sem-patrocinio  ·  live  ·  chrome edge firefox brave opera (seu login)",
+			"1:20-2:45 (só o trecho)  ·  1-5,8 (vídeos da playlist)"}},
 	},
 	"en": {
 		{RD, "video", []string{"best 8k 4k 2k 1080 720 480 360 240 144 worst",
@@ -269,7 +284,8 @@ var AJUDA = map[string][]grupoAjuda{
 		{CY, "image", []string{"thumb [jpg|png|webp]",
 			"gallery [zip|cbz|10|50|meta|big|redo]"}},
 		{YL, "extras", []string{"playlist  ·  +subs  +thumb  +chapters  ·  chapters (split)",
-			"nosponsor  ·  live  ·  chrome edge firefox brave opera (your login)"}},
+			"nosponsor  ·  live  ·  chrome edge firefox brave opera (your login)",
+			"1:20-2:45 (just that part)  ·  1-5,8 (videos of a playlist)"}},
 	},
 }
 
@@ -285,6 +301,7 @@ var USO = map[string]string{
   webd LINK -f 137+140        baixa um id da lista acima
       -o PASTA                salva em outra pasta (só desta vez)
       -j 3                    baixa 3 links ao mesmo tempo
+      -c cookies.txt          usa o login exportado do navegador
   webd formatos               todas as palavras de formato
   webd ferramentas            versões do yt-dlp, ffmpeg, gallery-dl e deno
   webd instalar | atualizar | remover    essas ferramentas, em bin/
@@ -297,6 +314,7 @@ var USO = map[string]string{
   webd LINK -f 137+140        downloads an id from that list
       -o FOLDER               saves to another folder (this time only)
       -j 3                    downloads 3 links at once
+      -c cookies.txt          uses a sign-in exported from the browser
   webd formats                every format word
   webd tools                  versions of yt-dlp, ffmpeg, gallery-dl and deno
   webd install | update | uninstall    those tools, in bin/

@@ -110,6 +110,9 @@ type Spec struct {
 	Tags                                                [][2]string // what the file says inside, over the site's
 	Fotos                                               []string    // direct addresses of a gallery, instead of the link
 	Altura, N                                           int
+	Pular                                               string     // file with the videos of the playlist already here
+	Itens                                               string     // which videos of a playlist
+	Corte                                               [2]float64 // only this part, in seconds; end 0 is the end of the video
 	Mods                                                map[string]bool
 	ComVideo                                            bool
 }
@@ -132,11 +135,39 @@ func norm(tk string) string {
 	return tk
 }
 
+// reCorte: a part of the video, "1:20-2:45", "1:20-" or "-0:30".
+var reCorte = regexp.MustCompile(`^(\d+(?::\d\d){1,2})?-(\d+(?::\d\d){1,2})?$`)
+
+func lerCorte(x string) (c [2]float64, ok bool) {
+	m := reCorte.FindStringSubmatch(x)
+	if m == nil {
+		return
+	}
+	for i := range c {
+		for _, p := range strings.Split(m[i+1], ":") {
+			c[i] = c[i]*60 + num(p)
+		}
+	}
+	return c, c[1] > c[0] || (m[2] == "" && c[0] > 0)
+}
+
+// corteTxt: "1:20-2:45", "" for the whole video.
+func (s Spec) corteTxt() string {
+	if s.Corte == [2]float64{} {
+		return ""
+	}
+	fim := ""
+	if s.Corte[1] > 0 {
+		fim = hmsTela(s.Corte[1])
+	}
+	return hmsTela(s.Corte[0]) + "-" + fim
+}
+
 func tem[K comparable, V any](m map[K]V, k K) bool { _, ok := m[k]; return ok }
 
 // montar turns format words into a Spec. Returns the spec and the errors.
 func montar(tokens []string, fmtID string) (Spec, []string) {
-	s := Spec{Tipo: "video", Mods: map[string]bool{}, Nav: CFG.NavegadorCookies, Fmt: fmtID,
+	s := Spec{Tipo: "video", Mods: map[string]bool{}, Nav: loginPadrao(), Fmt: fmtID,
 		Palavras: strings.Join(tokens, " ")}
 	// settings that act like format words the user always types
 	if CFG.TirarPatrocinio {
@@ -159,6 +190,13 @@ func montar(tokens []string, fmtID string) (Spec, []string) {
 			s.Abr = tk
 		case reDig.MatchString(tk) && len(tk) < 4 && atoi(tk) < 144:
 			s.N = atoi(tk)
+		case reItens.MatchString(tk) && strings.ContainsAny(tk, ",-"):
+			s.Itens = tk
+		case strings.Contains(tk, ":") && reCorte.MatchString(tk):
+			var ok bool
+			if s.Corte, ok = lerCorte(tk); !ok {
+				errs = append(errs, t("corte_ruim", "x", bruto))
+			}
 		case slices.Contains(NAVS, tk):
 			s.Nav = tk
 		case slices.Contains(TIPOS, tk):
@@ -231,6 +269,14 @@ func montar(tokens []string, fmtID string) (Spec, []string) {
 		if s.N > 0 {
 			errs = append(errs, t("so_galeria", "x", s.N))
 		}
+	}
+	if s.Itens != "" {
+		if s.Mods["playlist"] = true; s.Tipo == "galeria" {
+			errs = append(errs, t("so_lista", "x", s.Itens))
+		}
+	}
+	if c := s.corteTxt(); c != "" && s.Tipo != "video" && s.Tipo != "audio" {
+		errs = append(errs, t("so_corte", "x", c))
 	}
 	return s, errs
 }
@@ -334,7 +380,7 @@ const VP9 = "VideoConvertor:-c:v libvpx-vp9 -deadline realtime -cpu-used 5 -row-
 
 // failures worth one more try with deno solving YouTube's JavaScript challenges
 var RETENTAR = regexp.MustCompile(`(?i)challenge|javascript|js runtime|signature|nsig|` +
-	`format is not available|403|forbidden|expired`)
+	`format is not available|403|forbidden|expired|ffmpeg exited`)
 
 var CAPA_OK = []string{"mp3", "m4a", "opus", "ogg", "vorbis", "flac", "alac"} // audio that holds a cover
 
@@ -353,6 +399,9 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	titulo, curto := "%(title).120s", "%(title).80s"
 	if !WIN {
 		titulo, curto = "%(title).180B", "%(title).180B"
+	}
+	if c := s.corteTxt(); c != "" { // so it doesn't pass for the whole video
+		titulo += " [" + strings.ReplaceAll(c, ":", ".") + "]"
 	}
 	var saida string
 	switch {
@@ -389,7 +438,9 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	}
 	c := []string{yt, "--no-warnings", "--color", "never", pl, "-o", saida,
 		"--progress", "--newline", "--progress-template", PROGRESSO,
-		"--print", "video:@T%(title)s", "--print", "after_move:@F%(filepath)s",
+		"--print", "video:@V%(is_live)s", "--print", "video:@T%(title)s",
+		"--print", "after_move:@A%(extractor_key)s %(id)s", "--print", "after_move:@F%(filepath)s",
+		"--downloader-args", "ffmpeg:-stats -flush_packets 1", // it downloads lives and sections: say how far, lose nothing when stopped
 		"--no-simulate", "--concurrent-fragments", strconv.Itoa(partes),
 		"--cache-dir", filepath.Join(CACHE, "yt-dlp")}
 	c = append(c, extra...)
@@ -401,8 +452,24 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	if ff := achar("ffmpeg"); ff != "" {
 		c = append(c, "--ffmpeg-location", filepath.Dir(ff))
 	}
-	if s.Nav != "" {
-		c = append(c, "--cookies-from-browser", s.Nav)
+	c = append(c, login(s.Nav)...)
+	if s.Itens != "" {
+		c = append(c, "--playlist-items", s.Itens)
+	}
+	if s.Pular != "" {
+		c = append(c, "--download-archive", s.Pular)
+	}
+	if s.corteTxt() != "" {
+		fim := "inf"
+		if s.Corte[1] > 0 {
+			fim = fmt.Sprint(s.Corte[1])
+		}
+		c = append(c, "--download-sections", fmt.Sprintf("*%v-%s", s.Corte[0], fim))
+		// a copy can only start where the picture is whole, up to seconds before. mp4 hides those seconds
+		// and webm takes too long to redo; the others are encoded again to start right
+		if s.Tipo == "video" && s.Ext != "mp4" && s.Ext != "webm" {
+			c = append(c, "--force-keyframes-at-cuts")
+		}
 	}
 	m, tipo, ext := s.Mods, s.Tipo, s.Ext
 	var conv *conversao
@@ -481,7 +548,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		!m["capitulos"] && CFG.VideoCapitulosETags {
 		c = append(c, "--embed-metadata", "--embed-chapters")
 	}
-	if m["+legenda"] && tipo == "video" {
+	if m["+legenda"] && tipo == "video" && s.corteTxt() == "" { // captions aren't cut along: they would be out of time
 		c = append(append(c, flagsLegenda()...), "--embed-subs", "--compat-options", "no-keep-subs") // inside the video only
 	}
 	if m["+capa"] {
@@ -493,7 +560,9 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	if m["capitulos"] {
 		c = append(c, "--split-chapters")
 	}
-	if m["sem-patrocinio"] {
+	if s.corteTxt() != "" { // the chapters are of the whole video
+		c = append(c, "--no-embed-chapters")
+	} else if m["sem-patrocinio"] {
 		c = append(c, "--sponsorblock-remove", "all")
 	}
 	if m["live"] {

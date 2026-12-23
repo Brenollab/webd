@@ -57,7 +57,11 @@ var TXT_TELA = map[string]map[string]string{
 		"musicas": "músicas: {n}", "procurando": "procurando", "faltaram": "tentar de novo as que faltaram",
 		"so_spotify": "mande os links do Spotify separados dos outros",
 		"demora":     "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
-		"geral": "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
+		"cortar": "só um trecho", "corte_tit": "Trecho, ex.: 1:20-2:45", "corte_fora": "o vídeo só tem {x}",
+		"itens": "escolher vídeos", "marcar": "marcar", "marcar_todos": "todos/nenhum", "itens_nada": "marque pelo menos um",
+		"gravando": "gravando", "parar": "parar e salvar", "salvando": "salvando a gravação…", "versao": "saiu o webd {x}",
+		"cookies_tit": "Arquivo cookies.txt, vazio desliga",
+		"geral":       "geral", "video": "vídeo", "audio": "áudio", "rede": "rede",
 		"arquivo_repetido:copia": "guardar os dois", "arquivo_repetido:troca": "substituir",
 		"aba_do_link:auto": "conforme o link", "aba_do_link:video": "vídeo", "aba_do_link:audio": "áudio", "audio_padrao:audio": "original",
 		"qualidade_padrao:0": "melhor", "kbps_padrao:0": "melhor", "limite_mb_por_segundo:0": "sem limite",
@@ -94,7 +98,11 @@ var TXT_TELA = map[string]map[string]string{
 		"musicas": "songs: {n}", "procurando": "searching", "faltaram": "retry the missing ones",
 		"so_spotify": "send Spotify links apart from the others",
 		"demora":     "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
-		"geral": "general", "video": "video", "audio": "audio", "rede": "network",
+		"cortar": "just a part", "corte_tit": "Part, e.g. 1:20-2:45", "corte_fora": "the video is only {x} long",
+		"itens": "pick videos", "marcar": "mark", "marcar_todos": "all/none", "itens_nada": "mark at least one",
+		"gravando": "recording", "parar": "stop and save", "salvando": "saving the recording…", "versao": "webd {x} is out",
+		"cookies_tit": "cookies.txt file, empty turns it off",
+		"geral":       "general", "video": "video", "audio": "audio", "rede": "network",
 		"arquivo_repetido:copia": "keep both", "arquivo_repetido:troca": "replace",
 		"aba_do_link:auto": "by the link", "aba_do_link:video": "video", "aba_do_link:audio": "audio", "audio_padrao:audio": "original",
 		"qualidade_padrao:0": "best", "kbps_padrao:0": "best", "limite_mb_por_segundo:0": "no limit",
@@ -172,6 +180,7 @@ var AJUSTES = [][]ajuste{{
 	{"som_ao_terminar", "som ao terminar", "sound when done"},
 	{"abrir_pasta_ao_terminar", "abrir a pasta ao terminar", "open the folder when done"},
 	{"guardar_historico", "guardar histórico de links", "keep link history"},
+	{"avisar_versao_nova", "avisar quando sair versão nova", "tell me about new versions"},
 }, {
 	{"video_padrao", "formato padrão", "default format"},
 	{"qualidade_padrao", "qualidade padrão", "default quality"},
@@ -191,6 +200,7 @@ var AJUSTES = [][]ajuste{{
 	{"limite_mb_por_segundo", "limite de velocidade, por download", "speed limit, per download"},
 	{"modo_rapido", "modo rápido (YouTube)", "fast mode (YouTube)"},
 	{"navegador_cookies", "login pelo navegador", "sign in via browser"},
+	{"arquivo_cookies", "login por arquivo cookies.txt", "sign in via cookies.txt"},
 }}
 
 // ABAS_AJ: the settings phases; "ajustes" is one tab per group of AJUSTES.
@@ -213,7 +223,7 @@ var PLATAFORMAS = [][2]string{{"spotify.com", "Spotify"}, {"spotify.link", "Spot
 const GIRA = "╭╮╯╰" // a rounded corner going around
 
 // the classic console font (Consolas) lacks these; Windows Terminal falls back to other fonts
-var SIMPLES = strings.NewReplacer("❯", "›", "✓", "√", "✗", "×", "▶", "►", "◆", "♦", "↵", "enter", "⇥", "tab")
+var SIMPLES = strings.NewReplacer("❯", "›", "✓", "√", "✗", "×", "▶", "►", "◆", "♦", "↵", "enter", "⇥", "tab", "␣", "space")
 
 const INV = "\033[7m"
 
@@ -352,6 +362,7 @@ type Info struct {
 	Ext           string            `json:"ext"`
 	WebpageURL    string            `json:"webpage_url"`
 	Categories    []string          `json:"categories"`
+	Live          bool              `json:"is_live"`
 	Type          string            `json:"_type"`
 	PlaylistCount int               `json:"playlist_count"`
 	Entries       []json.RawMessage `json:"entries"`
@@ -369,6 +380,8 @@ type opcao struct {
 
 type progTela struct {
 	rot, titulo, conv string
+	grav              string // time and size so far, when the end isn't known
+	vivo              bool   // a live: canceling keeps what was recorded
 	parte, arqs       int
 	umaParte          bool // audio: one stream, then the conversion
 	busca             bool // looking for the song on other sites
@@ -384,6 +397,7 @@ type tarefa struct {
 	proc              *os.Process
 	rodando, terminou bool
 	cancelada         bool
+	parando           bool // a live being saved
 	res               resultado
 	faixa             *faixa
 }
@@ -416,7 +430,13 @@ type App struct {
 	infoArq, clip            string
 	ultimo                   []string // rows on screen now
 	ultCols                  int
-	nome                     string // title typed by the user
+	nome                     string     // title typed by the user
+	corte                    [2]float64 // part of the video picked, zero for all of it
+	itens                    []string   // the playlist's videos, on the screen that picks them
+	marc                     []bool     // the ones to download, nil for all
+	selM                     int
+	querItens                bool   // the playlist is being opened to pick from it
+	versaoNova               string // newer webd on GitHub
 	t0                       time.Time
 	atrasos                  [3][]float64
 	botoes                   []area // where the clickable buttons were drawn last
@@ -493,7 +513,7 @@ func (a *App) opcoes() []opcao {
 	if a.info != nil {
 		dur = a.info.Duration
 	}
-	soUm := !a.playlist && len(a.urls) < 2 // the sizes are of the first video only
+	soUm := !a.playlist && len(a.urls) < 2 && a.corte == [2]float64{} && a.marc == nil // the sizes are of the first video only
 	switch a.aba {
 	case 0:
 		ext := VIDEOS[a.extV]
@@ -675,9 +695,7 @@ func (a *App) sondar() {
 	a.apagarInfo()
 	base := []string{"-J", "--flat-playlist", "--no-playlist", "--no-warnings",
 		"--cache-dir", filepath.Join(CACHE, "yt-dlp")}
-	if CFG.NavegadorCookies != "" {
-		base = append(base, "--cookies-from-browser", CFG.NavegadorCookies)
-	}
+	base = append(base, login(loginPadrao())...)
 	// fast path first (no JavaScript challenge solver, ~6 s less on YouTube), deno if refused
 	var comJS []string
 	if d := achar("deno"); d != "" {
@@ -727,7 +745,7 @@ func (a *App) sondar() {
 			}
 			return true, true
 		}
-		out, _, _, vale := roda(gdl, append(baseGaleria(CFG.NavegadorCookies), "--http-timeout", "10", "--retries", "1",
+		out, _, _, vale := roda(gdl, append(baseGaleria(loginPadrao()), "--http-timeout", "10", "--retries", "1",
 			"--range", fmt.Sprintf("1-%d", MAX_FOTOS), "-g", link)...)
 		n := len(reLinha.FindAll(out, -1))
 		if !vale || n == 0 {
@@ -800,7 +818,8 @@ func (a *App) sondar() {
 			inf.Title = ou(titulo, inf.Title)
 			// saved so the download skips a second extraction (yt-dlp --load-info-json)
 			os.MkdirAll(CACHE, 0o755)
-			if f, err := os.CreateTemp(CACHE, "webd-*.json"); err == nil {
+			if inf.Live { // its addresses expire, and yt-dlp would put the date in the title again
+			} else if f, err := os.CreateTemp(CACHE, "webd-*.json"); err == nil {
 				f.Write(out)
 				f.Close()
 				a.infoArq = f.Name()
@@ -869,8 +888,13 @@ func (a *App) faltaPara(o opcao) string {
 // escolher opens the picker for what the link has.
 func (a *App) escolher(inf Info) {
 	a.verProgs()
-	a.info, a.fase, a.nome = &inf, "escolha", ""
+	a.info, a.fase, a.nome, a.corte, a.marc = &inf, "escolha", "", [2]float64{}, nil
 	a.preferidos()
+	quer := a.querItens
+	if a.querItens = false; quer && a.podeItens() {
+		a.abrirItens()
+		return
+	}
 	if CFG.BaixarDireto {
 		a.tecla("\r")
 		return
@@ -953,10 +977,17 @@ func (a *App) baixar(spec Spec, rotulo string) {
 	}
 	var faixas []faixa
 	if a.info != nil {
-		faixas = a.info.faixas
+		for i, f := range a.info.faixas {
+			if a.marc == nil || a.marc[i] {
+				faixas = append(faixas, f)
+			}
+		}
 	}
 	if a.playlist || (a.info != nil && a.info.Type == "playlist" && faixas == nil) {
 		spec.Mods["playlist"] = true
+		if a.marc != nil {
+			spec.Itens = itensDe(a.marc)
+		}
 	}
 	// reuse the probe only where it is safe: one plain video or audio download
 	info := ""
@@ -982,10 +1013,10 @@ func (a *App) baixar(spec Spec, rotulo string) {
 			tf.prog.titulo = ou(spec.Nome, a.info.Title)
 		}
 		if spec.Tipo != "galeria" {
-			tf.spec.Temp = pastaTemp(u, rotulo+"|"+spec.Nome)
+			tf.spec.Temp = pastaTemp(u, rotulo+"|"+spec.Nome+"|"+spec.Itens)
 		}
 		if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
-			return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome
+			return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome && x.spec.Itens == spec.Itens
 		}) {
 			continue // already downloading exactly this
 		}
@@ -1070,9 +1101,9 @@ func (a *App) sondarSpotify(spec *Spec, rotulo string) {
 		}
 		if err == nil && len(info.faixas) == 1 { // one song: say right away whether it was found
 			f := &info.faixas[0]
-			if c, e := f.procurar(FONTES[0], CFG.NavegadorCookies, cb); c != nil {
+			if c, e := f.procurar(FONTES[0], loginPadrao(), cb); c != nil {
 				f.achado = c
-			} else if c, _ := f.procurar(FONTES[1], CFG.NavegadorCookies, cb); c == nil {
+			} else if c, _ := f.procurar(FONTES[1], loginPadrao(), cb); c == nil {
 				err = errors.New(f.nome() + ": " + ou(e, t("sp_nao_achei")))
 			}
 		}
@@ -1152,9 +1183,18 @@ func (a *App) rodar(tf *tarefa, pasta string, vagas chan struct{}) {
 		case "busca":
 			pr.busca = dado.(bool)
 		case "titulo":
-			pr.titulo, pr.parte, pr.ult, pr.dados, pr.conv = dado.(string), 0, 0, nil, ""
-		case "progresso":
-			d := dado.(progresso)
+			pr.titulo, pr.parte, pr.ult, pr.dados, pr.conv, pr.grav = dado.(string), 0, 0, nil, "", ""
+		case "vivo":
+			pr.vivo = dado.(bool)
+		case "progresso", "tempo":
+			d, _ := dado.(progresso)
+			if x, ok := dado.(tempo); ok {
+				if tf.spec.Corte[1] == 0 {
+					pr.grav = x.String()
+					return
+				}
+				d = progresso{feito: x.seg, total: tf.spec.Corte[1] - tf.spec.Corte[0]}
+			}
 			if d.feito < pr.ult {
 				pr.parte++
 			}
@@ -1249,6 +1289,7 @@ func (a *App) concluir() {
 				}
 			}
 			erro = ou(erro, tf.res.erro) // part of a playlist
+			det = ou(tf.res.nota, det)
 		} else if erro == "" {
 			erro = ou(tf.res.erro, t("falhou"))
 		}
@@ -1287,15 +1328,23 @@ func (a *App) cancelar() {
 		a.proc = nil
 	}
 	if a.fase == "baixando" || a.saindo {
-		for len(a.tarefas) > 0 {
-			a.cancelarUma(0)
+		for i := len(a.tarefas) - 1; i >= 0; i-- {
+			a.cancelarUma(i)
 		}
 	}
 }
 
-// cancelarUma drops one download; its goroutine deletes the half-written files.
+// cancelarUma drops one download; its goroutine deletes the half-written files. A live only stops:
+// what was recorded can't be downloaded again, so it stays in the list until it is saved.
 func (a *App) cancelarUma(i int) {
 	tf := a.tarefas[i]
+	if tf.aoVivo() {
+		if !tf.parando && tf.proc != nil {
+			tf.parando = true
+			matarArvore(tf.proc)
+		}
+		return
+	}
 	a.tarefas = slices.Delete(a.tarefas, i, i+1)
 	a.selT = max(0, min(a.selT, len(a.tarefas)-1))
 	if tf.terminou {
@@ -1310,6 +1359,9 @@ func (a *App) cancelarUma(i int) {
 		marcar(tf.url, "tirar", "")
 	}
 }
+
+// aoVivo: a live with something already recorded.
+func (tf *tarefa) aoVivo() bool { return tf.prog.vivo && tf.prog.grav != "" && !tf.terminou }
 
 func (a *App) apagarInfo() {
 	if a.infoArq != "" {
@@ -1337,10 +1389,10 @@ func (a *App) valor(k string) string {
 		return tx("desligado")
 	case string:
 		switch {
-		case k == "pasta":
-			return cortaEsq(semCasa(x), 24)
 		case x == "":
 			return tx("nenhum")
+		case k == "pasta" || k == "arquivo_cookies":
+			return cortaEsq(semCasa(x), 24)
 		}
 	}
 	s := fmt.Sprint(v)
@@ -1375,10 +1427,15 @@ func (a *App) mudar(k string, passo int) {
 		a.fase, a.texto, a.aviso = "pasta", CFG.Pasta, ""
 		return
 	}
+	if k == "arquivo_cookies" {
+		a.fase, a.texto, a.aviso = "cookies", CFG.ArquivoCookies, ""
+		return
+	}
 	if f.Kind() == reflect.Bool {
 		f.SetBool(!f.Bool())
 		if k == "guardar_historico" && !f.Bool() { // turned off: forget what was kept
 			os.Remove(HIST)
+			os.Remove(BAIXADOS)
 		}
 	} else {
 		ops := OPCOES[k]
@@ -1482,7 +1539,7 @@ func (a *App) voltar(manter bool) {
 	if manter {
 		a.texto = strings.Join(a.urls, " ")
 	}
-	a.info, a.playlist, a.nome = nil, false, ""
+	a.info, a.playlist, a.nome, a.corte, a.marc, a.querItens = nil, false, "", [2]float64{}, nil, false
 	a.apagarInfo()
 	a.clip = areaTransf()
 }
@@ -1557,6 +1614,10 @@ func (a *App) clique(x, y int) bool {
 	}
 	if op, ok := strings.CutPrefix(k, "op:"); ok {
 		n, _ := strconv.Atoi(op)
+		if a.fase == "itens" {
+			a.selM = n
+			return a.tecla(" ")
+		}
 		if a.fase == "escolha" && n < len(a.opcoes()) && a.faltaPara(a.opcoes()[n]) != "" { // red: one click asks for the tool
 			a.selecionar(n)
 			a.abriuT = time.Time{}
@@ -1626,7 +1687,7 @@ func (a *App) tecla(k string) bool {
 		return a.clique(x, y)
 	}
 	if r, ok := strings.CutPrefix(k, "roda:"); ok { // the wheel moves lists, never the text being typed
-		if slices.Contains([]string{"input", "pasta", "nome", "conta"}, a.fase) {
+		if slices.Contains([]string{"input", "pasta", "nome", "conta", "corte", "cookies"}, a.fase) {
 			return true
 		}
 		k = r
@@ -1676,7 +1737,9 @@ func (a *App) tecla(k string) bool {
 		}
 	case "ferramentas":
 		a.teclaFerramentas(k)
-	case "input", "pasta", "nome", "conta":
+	case "itens":
+		a.teclaItens(k)
+	case "input", "pasta", "nome", "conta", "corte", "cookies":
 		hist := lerHistorico()
 		switch {
 		case f == "conta" && k == "\x1b":
@@ -1692,6 +1755,21 @@ func (a *App) tecla(k string) bool {
 		case k == "\x13" && f == "input" && CFG.Spotify: // ^s
 			a.texto = CURTIDAS
 			a.enviar()
+		case k == "\x0e" && f == "input": // ^n
+			if a.versaoNova != "" {
+				abrirMidia(SITE_VERSOES)
+			}
+		case f == "corte" && (k == "\r" || k == "\x1b"):
+			a.teclaCorte(k)
+		case k == "\r" && f == "cookies":
+			novo := absoluto(a.texto)
+			if novo != "" && !ehCookies(novo) {
+				a.aviso = t("cookies_nao")
+				return true
+			}
+			CFG.ArquivoCookies = novo
+			salvarConfig()
+			a.fase, a.aviso = "ajustes", ""
 		case f == "nome" && (k == "\r" || k == "\x1b"):
 			if k == "\r" {
 				a.nome = strings.TrimSpace(a.texto)
@@ -1712,7 +1790,7 @@ func (a *App) tecla(k string) bool {
 			}
 		case k == "\r":
 			a.enviar()
-		case k == "\x1b" && f == "pasta":
+		case k == "\x1b" && (f == "pasta" || f == "cookies"):
 			a.fase, a.aviso = "ajustes", ""
 		case k == "\x1b":
 			a.texto, a.aviso = "", ""
@@ -1756,10 +1834,10 @@ func (a *App) tecla(k string) bool {
 			if ehURL(cola) && a.texto != "" && !strings.HasSuffix(a.texto, " ") { // one more link, not the end of the last one
 				a.texto += " "
 			}
-			if f == "pasta" {
+			if f == "pasta" || f == "cookies" {
 				cola = strings.TrimSpace(k[6:]) // a folder name may have two spaces in a row
 			}
-			if f == "conta" || (f == "pasta" && filepath.IsAbs(expandir(cola))) { // takes the place of the old one
+			if f == "conta" || ((f == "pasta" || f == "cookies") && filepath.IsAbs(expandir(cola))) { // takes the place of the old one
 				a.texto = ""
 			}
 			a.texto += cola
@@ -1779,8 +1857,9 @@ func (a *App) tecla(k string) bool {
 		case "\r":
 			a.voltar(false)
 		case "\x1b":
-			a.cancelar()
-			a.voltar(n == 1)
+			if a.cancelar(); len(a.tarefas) == 0 {
+				a.voltar(n == 1)
+			}
 		case "up", "down":
 			d := 1
 			if k == "up" {
@@ -1836,7 +1915,26 @@ func (a *App) tecla(k string) bool {
 			if time.Since(a.abriuT) < 400*time.Millisecond { // an Enter meant for the link: nobody read the options yet
 				return true
 			}
-			a.baixar(specDe(ops[*s]), strings.TrimSpace(ops[*s].rot))
+			spec, rot := specDe(ops[*s]), strings.TrimSpace(ops[*s].rot)
+			if spec.Tipo == "video" || spec.Tipo == "audio" {
+				if spec.Corte = a.corte; spec.corteTxt() != "" {
+					rot += " · " + spec.corteTxt()
+				}
+			}
+			a.baixar(spec, rot)
+		case "c", "C":
+			if a.podeCortar() {
+				a.fase, a.texto, a.aviso = "corte", Spec{Corte: a.corte}.corteTxt(), ""
+			}
+		case "e", "E":
+			if a.podeItens() {
+				a.abrirItens()
+			} else if l := soLista(a.urls[0]); l != "" && a.temLista() && len(a.urls) == 1 {
+				a.urls = []string{l}
+				a.playlist, a.querItens = false, true
+				a.gen++
+				a.sondar()
+			}
 		case "\x1b":
 			a.voltar(true)
 		}
@@ -1911,7 +2009,7 @@ func (a *App) temLista() bool {
 type atalho struct{ k, rot string }
 
 // TECLA: the key a click on a shortcut stands for, when it isn't the label itself.
-var TECLA = map[string]string{"↵": "\r", "esc": "\x1b", "⇥": "\t", "^p": "\x10", "^l": "\x0c", "^s": "\x13", "^c": "\x03",
+var TECLA = map[string]string{"↵": "\r", "esc": "\x1b", "⇥": "\t", "^p": "\x10", "^l": "\x0c", "^s": "\x13", "^n": "\x0e", "␣": " ", "^c": "\x03",
 	"↑": "up", "←→": "right", "↑↓": ""}
 
 func (a *App) atalhos() []atalho {
@@ -1927,6 +2025,9 @@ func (a *App) atalhos() []atalho {
 		if CFG.Spotify {
 			h = append(h, atalho{"^s", t("sp_curtidas")})
 		}
+		if a.versaoNova != "" {
+			h = append(h, atalho{"^n", tx("versao", "x", a.versaoNova)})
+		}
 		return append(h, atalho{"^p", tx("ajustes")}, atalho{"^l", tx("idioma")}, atalho{"^c", tx("sair")})
 	case "ajustes":
 		return []atalho{{"↑↓", tx("escolher")}, {"←→", tx("mudar")}, {"⇥", tx("prox_aba")}, {"e", tx("editar")}, {"esc", tx("voltar")}}
@@ -1935,7 +2036,9 @@ func (a *App) atalhos() []atalho {
 	case "ferramentas":
 		return []atalho{{"↑↓", tx("escolher")}, {"↵", tx("instala")}, {"a", tx("atualiza")}, {"x", tx("tira")},
 			{"r", tx("tira_todas")}, {"⇥", tx("prox_aba")}, {"esc", tx("voltar")}}
-	case "pasta", "nome":
+	case "itens":
+		return []atalho{{"↑↓", tx("escolher")}, {"␣", tx("marcar")}, {"a", tx("marcar_todos")}, {"↵", "ok"}, {"esc", tx("voltar")}}
+	case "pasta", "nome", "corte", "cookies":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
 	case "conta":
 		if a.entrando != nil {
@@ -1945,10 +2048,14 @@ func (a *App) atalhos() []atalho {
 	case "probe":
 		return []atalho{{"esc", tx("cancelar")}, {"^c", tx("sair")}}
 	case "baixando":
-		if len(a.tarefas) == 1 {
-			return []atalho{{"↵", tx("mais")}, {"esc", tx("cancelar")}, {"^c", tx("sair")}}
+		uma, x := tx("cancelar"), tx("este")
+		if a.selT < len(a.tarefas) && a.tarefas[a.selT].aoVivo() {
+			uma, x = tx("parar"), tx("parar")
 		}
-		return []atalho{{"↵", tx("mais")}, {"↑↓", tx("escolher")}, {"x", tx("este")}, {"esc", tx("todos")}, {"^c", tx("sair")}}
+		if len(a.tarefas) == 1 {
+			return []atalho{{"↵", tx("mais")}, {"esc", uma}, {"^c", tx("sair")}}
+		}
+		return []atalho{{"↵", tx("mais")}, {"↑↓", tx("escolher")}, {"x", x}, {"esc", tx("todos")}, {"^c", tx("sair")}}
 	case "escolha":
 		h := []atalho{{"↑↓", tx("escolher")}}
 		if len(a.abas()) > 1 {
@@ -1969,6 +2076,12 @@ func (a *App) atalhos() []atalho {
 		}
 		if a.podeNome() {
 			h = append(h, atalho{"n", tx("renomear")})
+		}
+		if a.podeCortar() {
+			h = append(h, atalho{"c", tx("cortar")})
+		}
+		if a.podeItens() || (a.temLista() && len(a.urls) == 1 && soLista(a.urls[0]) != "") {
+			h = append(h, atalho{"e", tx("itens")})
 		}
 		return append(h, atalho{"↵", tx("baixar")}, atalho{"esc", tx("voltar")})
 	case "falta":
@@ -2064,17 +2177,21 @@ func (a *App) quadro(cols, rows int) []linha {
 		}
 		linhas = append(linhas, l)
 	}
-	linhas = append(linhas, linha{}, linha{{tx("tagline"), ""}}, linha{{SITES, DM}}, linha{})
+	linhas = append(linhas, linha{}, linha{{tx("tagline"), ""}}, linha{{corta(SITES, cols), DM}}, linha{})
 
 	a.nT = 0
 	bw := max(14, min(64, cols-15))
 	switch f := a.fase; f {
-	case "input", "pasta", "nome":
+	case "input", "pasta", "nome", "corte", "cookies":
 		tit, ph, botao := tx("cole"), "https://youtube.com/watch?v=…", tx("botao")
 		if f == "pasta" {
 			tit, ph, botao = tx("pasta_tit"), "", ""
 		} else if f == "nome" {
 			tit, ph, botao = tx("nome_tit"), a.info.Title, ""
+		} else if f == "corte" {
+			tit, ph, botao = tx("corte_tit"), "1:20-2:45", ""
+		} else if f == "cookies" {
+			tit, ph, botao = tx("cookies_tit"), "", ""
 		}
 		linhas = append(linhas, caixa(tit, a.campo(bw-6, ph), bw, botao, false)...)
 		if a.aviso != "" {
@@ -2103,6 +2220,8 @@ func (a *App) quadro(cols, rows int) []linha {
 		linhas = append(linhas, a.painelFerramentas(cols, gira)...)
 	case "escolha":
 		linhas = append(linhas, a.painelEscolha(cols, rows)...)
+	case "itens":
+		linhas = append(linhas, a.painelItens(cols, rows)...)
 	case "baixando":
 		if len(a.tarefas) == 1 {
 			linhas = append(linhas, painelBaixando(a.tarefas[0], cols, gira)...)
@@ -2229,6 +2348,10 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 	}
 	for _, l := range quebra(meta, lw) {
 		esq = append(esq, linha{{l, DM}})
+	}
+	escolhido := ou(itensDe(a.marc), Spec{Corte: a.corte}.corteTxt())
+	if escolhido != "" {
+		esq = append(esq, linha{{corta("▸ "+escolhido, lw), BD}})
 	}
 	if n := len(a.urls) - 1; n > 0 {
 		s := ""
@@ -2368,6 +2491,10 @@ func (a *App) painelLista(cols, vis int, gira string, marcada bool) []linha {
 			st = tx("na_fila")
 		case pr.busca:
 			st = gira + " " + tx("procurando")
+		case tf.parando:
+			k, st = lb, gira+" "+tx("salvando")
+		case pr.grav != "" && pr.conv == "":
+			st = gira + " " + pr.grav
 		case pr.processando():
 			k, st = lb, gira+" "+tx("processando")
 		case pr.arqs > 0:
@@ -2403,6 +2530,14 @@ func painelBaixando(tf *tarefa, cols int, gira string) []linha {
 	switch {
 	case pr.busca:
 		out = append(out, linha{{strings.Repeat("─", 30), DM}}, linha{}, linha{{gira + " ", ""}, {tx("procurando"), DM}})
+	case tf.parando && pr.conv == "":
+		out = append(out, linha{{strings.Repeat("━", 30), BD}, {" 100%", ""}}, linha{}, linha{{gira + " ", ""}, {tx("salvando"), DM}})
+	case pr.grav != "" && pr.conv == "":
+		msg := ""
+		if pr.vivo {
+			msg = tx("gravando")
+		}
+		out = append(out, linha{{gira + " ", ""}, {pr.grav, BD}}, linha{}, linha{{ou(msg, " "), DM}})
 	case pr.processando():
 		msg := tx("processando")
 		if pr.conv != "" {
@@ -2461,7 +2596,9 @@ func (a *App) desenhar() {
 	}
 	ajustes := slices.Contains(ABAS_AJ, a.fase)
 	abas, op := []string(nil), 0
-	if a.fase == "escolha" {
+	if a.fase == "itens" {
+		op = a.iniOp
+	} else if a.fase == "escolha" {
 		abas, op = ABAS[CFG.Lingua], a.iniOp
 	} else if ajustes {
 		abas = abasAjustes()
@@ -2492,7 +2629,7 @@ func (a *App) desenhar() {
 			if naQ && slices.ContainsFunc(KBPS, func(q int) bool { return s.t == nomeKbps(q) }) {
 				a.botoes = append(a.botoes, area{r + 1, r + 1, x, fim, "kbps:" + s.t})
 			}
-			if (a.fase == "escolha" || ajustes) && s.t == MARGEM {
+			if (a.fase == "escolha" || a.fase == "itens" || ajustes) && s.t == MARGEM {
 				a.botoes = append(a.botoes, area{r + 1, r + 1, x, x + larg(plano(l[i:])) - 1, fmt.Sprintf("op:%d", op)})
 				op++
 			}
@@ -2659,6 +2796,7 @@ func rodarTela() {
 	}
 	a := novoApp()
 	entrar()
+	go a.verVersao(API_WEBD)
 	ch := lerTeclas()
 	loopTela(a, func(espera time.Duration) ([]string, bool) {
 		select {
@@ -2680,5 +2818,9 @@ func rodarTela() {
 	case <-time.After(2 * time.Second):
 	}
 	sairTela()
+	if gravando() > 0 {
+		fmt.Printf("  %s%s%s\n", DM, tx("salvando"), R)
+		esperarVivos(2 * time.Minute)
+	}
 	fmt.Printf("  %s%s%s\n", DM, t("tchau"), R)
 }

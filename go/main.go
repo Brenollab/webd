@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func println2(s string) { fmt.Println("  " + s) }
@@ -29,7 +30,7 @@ func mostrarAjuda() {
 }
 
 func cli(args []string) int {
-	pasta, jobs, fmtID, listar := "", 1, "", false
+	pasta, jobs, fmtID, listar, cookies := "", 1, "", false, ""
 	var urls, palavras []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -43,6 +44,12 @@ func cli(args []string) int {
 			jobs, i = max(1, atoi(args[i+1])), i+1
 		case a == "-f" && i+1 < len(args):
 			fmtID, i = args[i+1], i+1
+		case (a == "-c" || a == "--cookies") && i+1 < len(args):
+			cookies, i = absoluto(args[i+1]), i+1
+			if !ehCookies(cookies) {
+				fmt.Printf("  %s%s%s\n", RD, t("cookies_nao"), R)
+				return 2
+			}
 		case a == "-F":
 			listar = true
 		case ehURL(a):
@@ -68,6 +75,7 @@ func cli(args []string) int {
 	if len(erros) > 0 {
 		return 2
 	}
+	s.Nav = ou(cookies, s.Nav)
 	if listar {
 		for _, u := range urls {
 			listarFormatos(u, s.Nav)
@@ -189,8 +197,13 @@ func main() {
 	signal.Notify(sinais, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		s := <-sinais
+		if s == os.Interrupt && pararVivos() { // ends the recording, not webd: the file still has to be saved
+			s = <-sinais
+		}
 		fechando.Store(true)
 		matarTodos()
+		esperarVivos(3 * time.Second)
+		apagarCopias()
 		modoCru(false)
 		fmt.Print("\033[?25h\033[?2004l")
 		motivo := t("log_fechou")
@@ -214,6 +227,7 @@ func main() {
 		cod = principal(args)
 	}
 	matarTodos()
+	apagarCopias()
 	if arq := salvarLog(t("log_fechou")); arq != "" {
 		fmt.Printf("  %s%s%s\n", DM, t("log_salvo", "x", arq), R)
 	}

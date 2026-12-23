@@ -20,6 +20,8 @@ Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portugues
 - **13 video and 19 audio formats**, plus subtitles, transcripts, thumbnails, comments and image galleries.
 - **Up to three downloads at once**, each with its own format and file name.
 - **Shows the video size before you download**, by resolution and format (except formats that need re-encoding, like wmv and gif).
+- **Records live streams:** Esc stops the recording and keeps the file.
+- **Just a part of a video** (`1:20-2:45`), or just some videos of a playlist. Run the same playlist again and it only gets what's new.
 - **Fetches its own tools** (yt-dlp, ffmpeg, gallery-dl, deno) and checks each one's SHA-256.
 - **Leaves nothing behind:** one folder, nothing running in the background, a clean uninstall.
 
@@ -105,6 +107,9 @@ webd LINK                     best video (mp4)
 webd LINK mp3 320k            format by words
 webd LINK1 LINK2 -j 2         two at once
 webd LINK -o D:\Music flac    another folder, this time only
+webd LINK 1:20-2:45           just that part (also 1:20- or -0:30)
+webd LINK mp3 1-5,8           those videos of a playlist
+webd LINK -c cookies.txt      with a sign-in exported from your browser
 webd LINK -F                  formats the site offers
 webd formats                  every format word
 webd tools                    versions of yt-dlp, ffmpeg, gallery-dl and deno
@@ -127,10 +132,10 @@ Settings (`^p`): a double click (or Enter) changes the selected row.
 
 | tab | what it has |
 |---|---|
-| general | folder, files with the same name, which tab opens first (by the link, video or audio), skip the format screen, sound and folder when done, history |
+| general | folder, files with the same name, which tab opens first (by the link, video or audio), skip the format screen, sound and folder when done, history, new version notice |
 | video | default format and quality, subtitles and their language, chapters, sponsor segments |
 | audio | default format and kbps, cover and tags |
-| network | downloads at the same time, parallel fragments, speed limit, sign in via browser |
+| network | downloads at the same time, parallel fragments, speed limit, sign in via browser or cookies.txt |
 | language, tools | English or Portuguese; install, update or uninstall each tool |
 
 Settings live in a plain `config.json` you can also edit by hand. An invalid value falls back to the
@@ -140,6 +145,7 @@ default.
 
 - **`webd` works in PowerShell but not in cmd?** The Windows PATH probably has a stray `"`: cmd ignores
   every folder after it. Run `webd path` in PowerShell and it names the broken entry.
+- **New versions:** when it opens, webd asks GitHub for the latest version number and only tells you. Turn it off in settings, general.
 - **DRM services don't work** (Netflix, Prime Video): the content is encrypted, and webd doesn't break that. For Spotify links it
   only looks for the same song on other sites.
 - If `yt-dlp.exe` vanishes right after download, Windows Defender removed it (a known false
@@ -147,6 +153,8 @@ default.
 - **Reddit** works without signing in: videos, pictures and galleries. Adult posts need your browser login, and
   for a gallery paste the full link, not the short one (`redd.it`, `/s/`).
 - **Browser login on Windows:** use Firefox. Chrome, Edge, Brave and Opera lock their cookies, so webd can't read them.
+  A `cookies.txt` exported from any browser (Netscape format) works too. It holds your sign-in: never share that file.
+- **Cutting a part** keeps the original quality in mp4. webm may start a few seconds early, and embedded subtitles are left out.
 - Links that failed or didn't finish are listed in `webd.log`, in webd's folder.
 
 ## Build

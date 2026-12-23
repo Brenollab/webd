@@ -19,7 +19,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
   manager ("open folder") and the text editor ("edit settings") are left open on purpose.
 - **Verified tools.** Every tool download is checked against the SHA-256 that GitHub publishes
   for that release file. A mismatch deletes the file and installs nothing.
-- **Where it writes:** only its own folder (`bin`, `cache`, `config.json`, `historico.json`,
+- **Where it writes:** only its own folder (`bin`, `cache`, `config.json`, `historico.json`, `baixados.json`,
   `webd.log`, `spotify.login`) and the chosen download folder.
 - **System folders are refused** as the download folder: drive root, Windows, Program Files,
   ProgramData, and `/`, `/etc`, `/usr` and friends on Linux. This applies in the UI, with
@@ -44,6 +44,9 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `tela.go`: `App` holds the state; a `sync.Mutex` guards everything the download goroutines
   touch. `desenhar` rewrites only the rows that changed. `loopTela` draws, waits for keys and dispatches them; tests swap the keyboard for a
   key list.
+- `gravar.go`: lives. ffmpeg writes them as MPEG-TS, so the half-written file of a stopped live is remuxed (or, with the window closing, just renamed to `.ts`).
+- `lista.go`: which videos of a playlist, the ones already downloaded (`baixados.json`), and the sign-in options.
+- `tela_escolhas.go`: the screens for a part and for picking videos, and the new version notice.
 - `reddit.go`: reads Reddit posts through the page Reddit offers for embedding (`embed.reddit.com`), the only one open without a sign-in.
 - `spotify.go`: reads Spotify links and finds the same recording elsewhere. `spotify_conta.go`: the sign-in and the liked songs.
 - `audio.go`: the audio qualities on screen and the size prediction, from bitrates measured with ffmpeg.

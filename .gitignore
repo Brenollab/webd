@@ -20,9 +20,11 @@ webd.log
 sandbox/
 .venv/
 historico.json
+baixados.json*
 # Spotify login, encrypted
 spotify.login*
 webd-*.json
+webd-*.cookies
 cache/
 
 # Python version (1.13, 1.15) stays only on this PC

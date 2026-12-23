@@ -13,10 +13,10 @@ import (
 	"time"
 )
 
-const VERSAO = "2.6.1"
+const VERSAO = "2.7"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
-var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA string
+var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA, BAIXADOS string
 
 func definirRaiz(r string) {
 	ROOT = r
@@ -26,6 +26,7 @@ func definirRaiz(r string) {
 	CACHE = filepath.Join(r, "cache")
 	LOG = filepath.Join(r, "webd.log")
 	CONTA = filepath.Join(r, "spotify.login")
+	BAIXADOS = filepath.Join(r, "baixados.json")
 }
 
 // Config is config.json: editable by hand, and from the settings screen (^p).
@@ -38,6 +39,7 @@ type Config struct {
 	ModoRapido          bool   `json:"modo_rapido"`
 	PartesParalelas     int    `json:"partes_paralelas"`
 	NavegadorCookies    string `json:"navegador_cookies"`
+	ArquivoCookies      string `json:"arquivo_cookies"`
 	TirarPatrocinio     bool   `json:"tirar_patrocinio"`
 	LegendaEmbutida     bool   `json:"legenda_embutida"`
 	GuardarHistorico    bool   `json:"guardar_historico"`
@@ -47,6 +49,7 @@ type Config struct {
 	AbaInicial          string `json:"aba_do_link"`
 	AvisarFim           bool   `json:"som_ao_terminar"`
 	AbrirFim            bool   `json:"abrir_pasta_ao_terminar"`
+	AvisarVersao        bool   `json:"avisar_versao_nova"`
 	QualidadePadrao     int    `json:"qualidade_padrao"`
 	LegendaIdioma       string `json:"idioma_legenda"`
 	AudioPadrao         string `json:"audio_padrao"`
@@ -60,7 +63,7 @@ func padrao() Config {
 	casa, _ := os.UserHomeDir()
 	return Config{Pasta: pastaDownloads(casa), Lingua: "en", VideoPadrao: "mp4",
 		AudioCapaETags: true, VideoCapitulosETags: true, ModoRapido: true, PartesParalelas: 4,
-		GuardarHistorico: true, DuploClique: true, Spotify: true, Repetido: "copia", AbaInicial: "auto",
+		GuardarHistorico: true, DuploClique: true, Spotify: true, AvisarVersao: true, Repetido: "copia", AbaInicial: "auto",
 		LegendaIdioma: "pt,en", AudioPadrao: "mp3", Juntos: 3}
 }
 
