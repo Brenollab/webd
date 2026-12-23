@@ -1,14 +1,34 @@
+<div align="center">
+
 # webd
+
+**Paste a link, pick a format, done.**<br>
+A lightweight video, audio, subtitle and image downloader for the terminal, written in Go.
+
+<p>
+  <a href="https://github.com/Brenollab/webd/releases/latest"><img src="https://img.shields.io/github/v/release/Brenollab/webd?style=for-the-badge&logo=github&label=release&color=b7410e" alt="Latest release"></a>
+  <a href="https://github.com/Brenollab/webd/releases"><img src="https://img.shields.io/github/downloads/Brenollab/webd/total?style=for-the-badge&color=0078d4" alt="Downloads"></a>
+  <a href="https://github.com/Brenollab/webd/actions/workflows/linux.yml"><img src="https://img.shields.io/github/actions/workflow/status/Brenollab/webd/linux.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
+</p>
+<p>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078d4" alt="Windows 10 and 11, x64">
+  <img src="https://img.shields.io/badge/Linux-Arch%20%7C%20Debian%20%7C%20Ubuntu-333333?logo=linux&logoColor=white" alt="Linux: Arch, Debian and Ubuntu">
+  <img src="https://img.shields.io/badge/made%20with-Go-00add8?logo=go&logoColor=white" alt="Made with Go">
+  <img src="https://img.shields.io/badge/no-Python%20%C2%B7%20Node-6e5494" alt="No Python, no Node">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555" alt="MIT license"></a>
+</p>
+
+[**Download webd-setup.exe**](https://github.com/Brenollab/webd/releases/latest/download/webd-setup.exe) · [Install](#install) · [Use](#use) · [Spotify](#spotify) · [Good to know](#good-to-know) · [Build](#build) · [License](#license-and-use)
+
+![webd: paste a link, pick mp3, and the song is in your Downloads folder](docs/demo.gif)
+
+</div>
 
 > **Windows:** open [webd-setup.exe](https://github.com/Brenollab/webd/releases/latest/download/webd-setup.exe) once. It installs
 > everything in `C:\Users\<you>\AppData\Local\Programs\webd`. webd has no icon or window of its own: open
 > **cmd** and type `webd`.
 
-**A lightweight video, audio, subtitle and image downloader for the terminal, written in Go.**
-One 8 MB executable: no Python, no Node, no admin. Paste a link, pick a format, done.
-Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portuguese.
-
-![webd: paste a link, pick mp3, and the song is in your Downloads folder](docs/demo.gif)
+One 8 MB executable, no admin, in English or Portuguese.
 
 | pick a quality and a format | subtitles, transcripts, covers… |
 |---|---|
@@ -89,9 +109,20 @@ recording on YouTube, then SoundCloud (2 seconds of tolerance; covers, remixes a
 surely the same song is listed at the end instead of downloaded, and `t` retries only the missing ones. Sending the list
 again gets only what is new.
 
-**Liked songs:** press `^s`. They are private, so Spotify asks you to sign in, and that needs a Premium account. The first time:
+Links need no account.
 
-1. On [Spotify's developer site](https://developer.spotify.com/dashboard), create an app. In Redirect URIs put
+#### Liked songs (Spotify Premium only)
+
+> [!IMPORTANT]
+> **You need Spotify Premium.** Spotify only opens its Web API to Premium accounts, so this part doesn't work with a free one.
+>
+> Creating the app means accepting Spotify's [Developer Terms](https://developer.spotify.com/terms) and
+> [Policy](https://developer.spotify.com/policy). They restrict mixing Spotify with content from other services and tools that
+> help make permanent copies, so Spotify may not allow this use and may block your app. Read them and decide for yourself.
+
+Press `^s`. They are private, so Spotify asks you to sign in. The first time:
+
+1. On [Spotify's developer site](https://developer.spotify.com/dashboard), click Create app (not the Soloist API key, that is something else). In Redirect URIs put
    `http://127.0.0.1:43821/callback`, check Web API and save.
 2. Paste the app's Client ID in webd, press `Enter` and accept in the browser.
 
@@ -170,6 +201,10 @@ $env:CGO_ENABLED=0; $env:GOOS="linux"; go build -trimpath -ldflags "-s -w" -o we
 [go/NOTES.md](go/NOTES.md).
 
 ## License and use
+
+webd is free and open source under the [MIT license](LICENSE). It is built with [go-runewidth](https://github.com/mattn/go-runewidth)
+and [uax29](https://github.com/clipperhouse/uax29) (MIT) and [golang.org/x](https://pkg.go.dev/golang.org/x) (BSD). The tools it downloads
+(yt-dlp, ffmpeg, gallery-dl, deno) keep their own licenses.
 
 The look (layout and a few labels) is inspired by [yoinks](https://github.com/pablostanley/yoinks), by Pablo Stanley, which is
 free to use under the MIT license. webd is a separate project with its own code, not affiliated with yoinks or endorsed by it.

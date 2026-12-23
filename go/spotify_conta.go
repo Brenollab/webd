@@ -341,6 +341,8 @@ func (a *App) painelConta(cols int, gira string) []linha {
 		por(t("sp_espera2", "x", RETORNO), DM)
 		return out
 	}
+	por(t("sp_premium"), BD)
+	out = append(out, linha{})
 	for _, k := range []string{"sp_passo1", "sp_passo2", "sp_passo3"} {
 		por(t(k, "x", RETORNO), DM)
 	}

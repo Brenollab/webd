@@ -215,6 +215,17 @@ func TestTelaConta(t *testing.T) {
 	}
 	tecla("\x13") // ^s with no login
 	espera("conta", func() bool { return a.fase == "conta" })
+	a.mu.Lock()
+	tela := ""
+	for _, l := range a.quadro(80, 24) {
+		tela += plano(l) + "\n"
+	}
+	a.mu.Unlock()
+	for _, s := range []string{"needs Spotify Premium", "Client ID", "accepts their"} {
+		if !strings.Contains(tela, s) {
+			t.Errorf("%q is not on an 80x24 screen:\n%s", s, tela)
+		}
+	}
 	a.abriuT = time.Time{}
 	tecla("colar:not an id", "\r")
 	if a.aviso != TXT["en"]["sp_id"] || a.entrando != nil {
