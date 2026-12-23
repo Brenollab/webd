@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -193,7 +192,6 @@ var AJUSTES = [][]ajuste{{
 	{"kbps_padrao", "kbps padrão", "default kbps"},
 	{"audio_capa_e_tags", "capa e tags no áudio", "cover and tags in audio"},
 	{"spotify", "links do Spotify", "Spotify links"},
-	{"spotify_conta", "conta do Spotify", "Spotify account"},
 }, {
 	{"downloads_juntos", "downloads ao mesmo tempo", "downloads at the same time"},
 	{"partes_paralelas", "partes baixadas em paralelo", "parallel fragments"},
@@ -456,10 +454,9 @@ type App struct {
 	selI                     int
 	ferrs                    []ferramenta
 	selF                     int
-	instalando, passo        string             // tool being installed and its latest message
-	contaDepois              string             // links to send after the Spotify login
-	entrando                 context.CancelFunc // stops waiting for the login, nil when not waiting
-	confirma                 string             // key that, pressed again, deletes
+	instalando, passo        string // tool being installed and its latest message
+	curtidasDepois           string // links to send once the liked songs file is read
+	confirma                 string // key that, pressed again, deletes
 	confirmaT, ferrT         time.Time
 }
 
@@ -1112,8 +1109,8 @@ func (a *App) sondarSpotify(spec *Spec, rotulo string) {
 		if gen != a.gen {
 			return
 		}
-		if errors.Is(err, errEntrar{}) {
-			a.abrirConta(strings.TrimSpace(strings.Join(links, " ") + " " + rotulo))
+		if errors.Is(err, errSemArquivo{}) {
+			a.abrirCurtidas(strings.TrimSpace(strings.Join(links, " ") + " " + rotulo))
 			return
 		}
 		if err != nil {
@@ -1371,15 +1368,6 @@ func (a *App) apagarInfo() {
 }
 
 func (a *App) valor(k string) string {
-	if k == "spotify_conta" {
-		switch {
-		case a.confirma == k && time.Since(a.confirmaT) < 5*time.Second:
-			return t("sp_sair")
-		case existe(CONTA):
-			return t("sp_dentro")
-		}
-		return t("sp_entrar")
-	}
 	v := campo(&CFG, k).Interface()
 	switch x := v.(type) {
 	case bool:
@@ -1409,18 +1397,6 @@ func (a *App) valor(k string) string {
 }
 
 func (a *App) mudar(k string, passo int) {
-	if k == "spotify_conta" {
-		switch {
-		case !existe(CONTA):
-			a.abrirConta(CURTIDAS)
-		case a.confirma != k || time.Since(a.confirmaT) > 5*time.Second:
-			a.confirma, a.confirmaT = k, time.Now()
-		case time.Since(a.confirmaT) > 500*time.Millisecond: // not a double click
-			a.confirma = ""
-			sairSpotify()
-		}
-		return
-	}
 	a.confirma = ""
 	f := campo(&CFG, k)
 	if k == "pasta" {
@@ -1687,7 +1663,7 @@ func (a *App) tecla(k string) bool {
 		return a.clique(x, y)
 	}
 	if r, ok := strings.CutPrefix(k, "roda:"); ok { // the wheel moves lists, never the text being typed
-		if slices.Contains([]string{"input", "pasta", "nome", "conta", "corte", "cookies"}, a.fase) {
+		if slices.Contains([]string{"input", "pasta", "nome", "curtidas", "corte", "cookies"}, a.fase) {
 			return true
 		}
 		k = r
@@ -1739,22 +1715,15 @@ func (a *App) tecla(k string) bool {
 		a.teclaFerramentas(k)
 	case "itens":
 		a.teclaItens(k)
-	case "input", "pasta", "nome", "conta", "corte", "cookies":
+	case "input", "pasta", "nome", "curtidas", "corte", "cookies":
 		hist := lerHistorico()
 		switch {
-		case f == "conta" && k == "\x1b":
-			if a.entrando != nil {
-				a.entrando()
-				a.entrando = nil
-				return true
-			}
+		case f == "curtidas" && k == "\x1b":
 			a.voltar(false)
-		case f == "conta" && k == "\r":
-			a.teclaConta()
-		case f == "conta" && a.entrando != nil: // waiting: nothing to type
+		case f == "curtidas" && k == "\r":
+			a.teclaCurtidas()
 		case k == "\x13" && f == "input" && CFG.Spotify: // ^s
-			a.texto = CURTIDAS
-			a.enviar()
+			a.abrirCurtidas(CURTIDAS)
 		case k == "\x0e" && f == "input": // ^n
 			if a.versaoNova != "" {
 				abrirMidia(SITE_VERSOES)
@@ -1834,10 +1803,10 @@ func (a *App) tecla(k string) bool {
 			if ehURL(cola) && a.texto != "" && !strings.HasSuffix(a.texto, " ") { // one more link, not the end of the last one
 				a.texto += " "
 			}
-			if f == "pasta" || f == "cookies" {
+			if f == "pasta" || f == "cookies" || f == "curtidas" {
 				cola = strings.TrimSpace(k[6:]) // a folder name may have two spaces in a row
 			}
-			if f == "conta" || ((f == "pasta" || f == "cookies") && filepath.IsAbs(expandir(cola))) { // takes the place of the old one
+			if (f == "pasta" || f == "cookies" || f == "curtidas") && filepath.IsAbs(expandir(cola)) { // takes the place of the old one
 				a.texto = ""
 			}
 			a.texto += cola
@@ -2040,11 +2009,8 @@ func (a *App) atalhos() []atalho {
 		return []atalho{{"↑↓", tx("escolher")}, {"␣", tx("marcar")}, {"a", tx("marcar_todos")}, {"↵", "ok"}, {"esc", tx("voltar")}}
 	case "pasta", "nome", "corte", "cookies":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
-	case "conta":
-		if a.entrando != nil {
-			return []atalho{{"esc", tx("cancelar")}}
-		}
-		return []atalho{{"↵", a.botaoConta()}, {"esc", tx("voltar")}}
+	case "curtidas":
+		return []atalho{{"↵", a.botaoCurtidas()}, {"esc", tx("voltar")}}
 	case "probe":
 		return []atalho{{"esc", tx("cancelar")}, {"^c", tx("sair")}}
 	case "baixando":
@@ -2207,8 +2173,8 @@ func (a *App) quadro(cols, rows int) []linha {
 			a.linT = len(linhas) + 1
 			linhas = append(append(linhas, linha{}), a.painelLista(cols, 4, gira, false)...)
 		}
-	case "conta":
-		linhas = append(linhas, a.painelConta(cols, gira)...)
+	case "curtidas":
+		linhas = append(linhas, a.painelCurtidas(cols)...)
 	case "probe":
 		u := corta(strings.Join(a.urls, " "), bw-6)
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
@@ -2324,7 +2290,10 @@ func (a *App) painelEscolha(cols, rows int) []linha {
 		if info.PlaylistCount > len(info.faixas) { // the public page stops at 100
 			n = fmt.Sprintf("%s/%d", n, info.PlaylistCount)
 		}
-		meta = "▸ Spotify · " + tx("musicas", "n", n) + " · " + hmsTela(info.Duration)
+		meta = "▸ Spotify · " + tx("musicas", "n", n)
+		if info.Duration > 0 {
+			meta += " · " + hmsTela(info.Duration)
+		}
 	} else if info.Type == "playlist" {
 		n := info.PlaylistCount
 		if n == 0 {
@@ -2588,8 +2557,8 @@ func (a *App) desenhar() {
 		alvos = map[string]alvo{"  " + tx("botao") + "  ": {"\r", 1, 0}, tx("outro"): {"\r", 1, 4},
 			tx("clip"): {"\t", 0, 0}, tx("clip_ok"): {"\r", 0, 0}}
 	}
-	if a.fase == "conta" {
-		alvos["  "+a.botaoConta()+"  "] = alvo{"\r", 1, 0}
+	if a.fase == "curtidas" {
+		alvos["  "+a.botaoCurtidas()+"  "] = alvo{"\r", 1, 0}
 	}
 	if a.fase == "falta" {
 		alvos[tx("falta_sim", "x", a.falta)] = alvo{"\r", 1, 4}

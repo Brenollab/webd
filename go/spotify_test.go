@@ -40,6 +40,31 @@ func TestEscolherFaixa(t *testing.T) {
 	}
 }
 
+func TestTempoProvavel(t *testing.T) {
+	ed := faixa{titulo: "Shape of You", artistas: "Ed Sheeran"} // from the liked songs file
+	clipe := candidato{Titulo: "Ed Sheeran - Shape of You (Official Music Video)", Canal: "Ed Sheeran", Duracao: 263}
+	letra := candidato{Titulo: "Ed Sheeran - Shape of You (Lyrics)", Canal: "Copy", Duracao: 234}
+	previa := candidato{Titulo: "Shape of You", Autor: "Ed Sheeran", Duracao: 30}
+	aoVivo := candidato{Titulo: "Shape of You (Live)", Canal: "Ed Sheeran", Duracao: 250}
+	for _, c := range []struct {
+		cs   []candidato
+		quer float64
+	}{
+		{[]candidato{clipe, {Titulo: "Shape of You", Canal: "Ed Sheeran - Topic", Duracao: 234}}, 234},
+		{[]candidato{clipe, letra, letra}, 234},
+		{[]candidato{letra}, 0},
+		{[]candidato{previa, previa, aoVivo}, 0},
+		{nil, 0},
+	} {
+		if got := tempoProvavel(ed, c.cs); got != c.quer {
+			t.Errorf("%+v: %v", c.cs, got)
+		}
+	}
+	if c, _ := escolherFaixa(ed, []candidato{letra}); c != nil {
+		t.Error("no length, no match")
+	}
+}
+
 const EMBED = `<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":ENT}}}}}</script></html>`
 
 func TestLerEmbed(t *testing.T) {

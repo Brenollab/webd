@@ -116,26 +116,19 @@ again gets only what is new.
 
 Links need no account.
 
-#### Liked songs (Spotify Premium only)
+#### Liked songs
 
-> [!IMPORTANT]
-> **You need Spotify Premium.** Spotify only opens its Web API to Premium accounts, so this part doesn't work with a free one.
->
-> Creating the app means accepting Spotify's [Developer Terms](https://developer.spotify.com/terms) and
-> [Policy](https://developer.spotify.com/policy). They restrict mixing Spotify with content from other services and tools that
-> help make permanent copies, so Spotify may not allow this use and may block your app. Read them and decide for yourself.
+No Premium, no app to create and no sign-in in webd: they come from the copy of your data that Spotify gives you.
 
-Press `^s`. They are private, so Spotify asks you to sign in. The first time:
+1. Press `^s`, then `Enter`: it opens your [privacy page](https://www.spotify.com/account/privacy/). Ask for a copy of your "Account data".
+2. Spotify sends an email when it is ready, which can take days. Download `my_spotify_data.zip`.
+3. Press `^s` again, drag the zip into the window (or paste its path) and press `Enter`.
 
-1. On [Spotify's developer site](https://developer.spotify.com/dashboard), click Create app (not the Soloist API key, that is something else). In Redirect URIs put
-   `http://127.0.0.1:43821/callback`, check Web API and save.
-2. Paste the app's Client ID in webd, press `Enter` and accept in the browser.
+The file stays on your computer; webd only reads the list of songs (`YourLibrary.json`). It has no song lengths, so webd uses the
+length that the uploads of the same song agree on. That is a bit less exact than with a link: a song may be missed or come in another
+version. For newer likes, ask Spotify for another copy.
 
-Your password stays on Spotify's site. webd only gets permission to read your liked songs, and keeps it on your computer in
-`spotify.login`: encrypted by Windows, readable only by your user on Linux. It goes to nobody but Spotify. To sign out:
-`^p`, audio, "Spotify account". You can also remove the app in your [Spotify account](https://www.spotify.com/account/apps/).
-
-Limits: Spotify's page shows the first 100 songs of a playlist, private playlists don't open, the sign-in lasts 180 days, and
+Limits: Spotify's page shows the first 100 songs of a playlist, private playlists don't open, and
 YouTube may stop answering for a while after many songs.
 
 ```

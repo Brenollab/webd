@@ -16,7 +16,7 @@ import (
 const VERSAO = "2.7"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
-var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA, BAIXADOS string
+var ROOT, BIN, CONFIG, HIST, CACHE, LOG, BAIXADOS string
 
 func definirRaiz(r string) {
 	ROOT = r
@@ -25,7 +25,6 @@ func definirRaiz(r string) {
 	HIST = filepath.Join(r, "historico.json")
 	CACHE = filepath.Join(r, "cache")
 	LOG = filepath.Join(r, "webd.log")
-	CONTA = filepath.Join(r, "spotify.login")
 	BAIXADOS = filepath.Join(r, "baixados.json")
 }
 
@@ -57,6 +56,7 @@ type Config struct {
 	Juntos              int    `json:"downloads_juntos"`
 	LimiteVelocidade    int    `json:"limite_mb_por_segundo"`
 	Spotify             bool   `json:"spotify"`
+	ArquivoCurtidas     string `json:"arquivo_curtidas"`
 }
 
 func padrao() Config {
@@ -117,6 +117,7 @@ func chaves() []string {
 // makes no sense (wrong type, unknown option) goes back to the factory value; the file is
 // rewritten whenever it was not already complete and valid.
 func carregarConfig() {
+	os.Remove(filepath.Join(ROOT, "spotify.login")) // the sign-in of webd 2.6 and 2.7, no longer used
 	novo, mexeu := padrao(), false
 	bruto := map[string]json.RawMessage{}
 	dados, err := os.ReadFile(CONFIG)

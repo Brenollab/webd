@@ -416,6 +416,10 @@ func TestSpotifyReal(t *testing.T) {
 	if c, e := fs[0].procurar(FONTES[0], "", nil); c == nil || !strings.Contains(c.Canal, "Rick Astley") {
 		t.Fatal(c, e)
 	}
+	fs[0].seg = 0 // a liked song: the length comes from the uploads that agree
+	if c, e := fs[0].procurar(FONTES[0], "", nil); c == nil || c.Duracao < 211 || c.Duracao > 216 {
+		t.Fatal(c, e)
+	}
 	info, fs, err = lerSpotify("https://open.spotify.com/playlist/37i9dQZF1DX5Ejj0EkURtP")
 	if err != nil || len(fs) != MAX_SPOT || info.PlaylistCount <= MAX_SPOT { // it has 150
 		t.Fatal(info.PlaylistCount, len(fs), err)

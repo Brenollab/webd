@@ -24,10 +24,10 @@ import (
 // faixa is one song of a Spotify link.
 type faixa struct {
 	titulo, artistas, album string
-	seg                     float64
-	n                       int    // place in the list, 0 for a song on its own or a liked one
-	de, url                 string // the link pasted and the song's own
-	pasta                   string // folder of the list, inside the download folder
+	seg                     float64 // 0 for a liked song: the file has no lengths
+	n                       int     // place in the list, 0 for a song on its own or a liked one
+	de, url                 string  // the link pasted and the song's own
+	pasta                   string  // folder of the list, inside the download folder
 	achado                  *candidato
 }
 
@@ -56,6 +56,8 @@ var reTotal = regexp.MustCompile(`music:song_count" content="(\d+)"`)
 // ytBarrado: YouTube asked for a sign-in; the rest of the batch doesn't insist.
 var ytBarrado atomic.Bool
 
+var reClipe = regexp.MustCompile(`(?i)\b(?:video|vídeo|clipe?|videoclipe)\b`)
+
 func ehSpotify(u string) bool { return reSpotify.MatchString(u) }
 
 func pagina(url string) ([]byte, error) {
@@ -79,7 +81,7 @@ func lerSpotify(link string) (Info, []faixa, error) {
 		cancel()
 	}
 	if reCurtidas.MatchString(link) {
-		return lerCurtidas()
+		return lerCurtidas(CFG.ArquivoCurtidas)
 	}
 	m := reSpotID.FindStringSubmatch(link)
 	if m == nil {
@@ -265,6 +267,30 @@ func escolherFaixa(f faixa, cs []candidato) (melhor *candidato, oficial bool) {
 	return melhor, oficial
 }
 
+// tempoProvavel guesses the length of a liked song: uploads of the same recording agree on it, and
+// the artist's own audio counts more than a music video. 0 when there is no agreement.
+func tempoProvavel(f faixa, cs []candidato) float64 {
+	seg, melhor := 0.0, 1 // one upload by a stranger is not enough
+	for _, c := range cs {
+		if c.Duracao <= 31 { // SoundCloud's preview has 30 s
+			continue
+		}
+		f.seg = c.Duracao
+		votos := 0
+		for _, x := range cs {
+			if y, dono := escolherFaixa(f, []candidato{x}); y != nil {
+				if votos++; dono && !reClipe.MatchString(x.Titulo) {
+					votos += 2
+				}
+			}
+		}
+		if votos > melhor {
+			seg, melhor = c.Duracao, votos
+		}
+	}
+	return seg
+}
+
 // buscar asks a site for candidates.
 func buscar(fonte, texto, nav string, cb evento) ([]candidato, string) {
 	args := []string{"-J", "--flat-playlist", "--no-warnings", "--no-js-runtimes", "--cache-dir", filepath.Join(CACHE, "yt-dlp")}
@@ -297,10 +323,18 @@ func (f faixa) procurar(fonte, nav string, cb evento) (*candidato, string) {
 	artista, _, _ := strings.Cut(f.artistas, ", ")
 	titulo := ou(strings.TrimSpace(reSobra.ReplaceAllString(f.titulo, "")), f.titulo)
 	cs, erro := buscar(fonte, artista+" "+titulo, nav, cb)
+	sem := f.seg == 0
+	if sem {
+		f.seg = tempoProvavel(f, cs)
+	}
 	c, oficial := escolherFaixa(f, cs)
-	if !oficial && erro == "" && strings.HasPrefix(fonte, "yt") { // the artist's own audio is on a "Topic" channel
+	if (!oficial || sem) && erro == "" && strings.HasPrefix(fonte, "yt") { // the artist's own audio is on a "Topic" channel
 		mais, _ := buscar(fonte, `"`+artista+` - Topic" `+titulo, nav, cb)
-		c, _ = escolherFaixa(f, append(cs, mais...))
+		cs = append(cs, mais...)
+		if sem {
+			f.seg = tempoProvavel(f, cs)
+		}
+		c, _ = escolherFaixa(f, cs)
 	}
 	return c, erro
 }

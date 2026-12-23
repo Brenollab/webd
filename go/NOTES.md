@@ -20,7 +20,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - **Verified tools.** Every tool download is checked against the SHA-256 that GitHub publishes
   for that release file. A mismatch deletes the file and installs nothing.
 - **Where it writes:** only its own folder (`bin`, `cache`, `config.json`, `historico.json`, `baixados.json`,
-  `webd.log`, `spotify.login`) and the chosen download folder.
+  `webd.log`) and the chosen download folder.
 - **System folders are refused** as the download folder: drive root, Windows, Program Files,
   ProgramData, and `/`, `/etc`, `/usr` and friends on Linux. This applies in the UI, with
   `-o`, and in a hand-edited `config.json` (which falls back to Downloads).
@@ -32,10 +32,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - **Uninstall** (Windows) deletes only the folder the setup registered in the Apps list, after asking.
   On Linux, `install.sh` deletes the folder only if it contains webd itself and isn't a git clone.
 - **Network:** GitHub (tools) and the sites of the links you paste. For Spotify links, also YouTube and SoundCloud. No telemetry.
-- **Spotify sign-in** (only for the liked songs): Spotify's own login with PKCE, so there is no password or secret in webd.
-  The only permission asked is `user-library-read`. The answer comes to `127.0.0.1`, on a port open only while waiting, and
-  is refused without the random `state` webd made. The renewal key is in `spotify.login` (DPAPI on Windows, mode 0600 on
-  Linux); the access token stays in memory. Neither goes to the log, the settings or the tools' command lines.
+- **Liked songs:** read from the copy of your data that Spotify gives you (`YourLibrary.json`, loose or in the zip). webd reads only that
+  file, keeps only its path, and has no sign-in, key or API. The `spotify.login` of 2.6 and 2.7 is deleted when webd opens.
 
 ## How it works
 
@@ -48,7 +46,8 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 - `lista.go`: which videos of a playlist, the ones already downloaded (`baixados.json`), and the sign-in options.
 - `tela_escolhas.go`: the screens for a part and for picking videos, and the new version notice.
 - `reddit.go`: reads Reddit posts through the page Reddit offers for embedding (`embed.reddit.com`), the only one open without a sign-in.
-- `spotify.go`: reads Spotify links and finds the same recording elsewhere. `spotify_conta.go`: the sign-in and the liked songs.
+- `spotify.go`: reads Spotify links and finds the same recording elsewhere. `spotify_curtidas.go`: the liked songs file and its screen. That file
+  has no lengths: `tempoProvavel` takes the one the search results agree on (37 of 42 songs right on 2026-12-23, 2 not found).
 - `audio.go`: the audio qualities on screen and the size prediction, from bitrates measured with ffmpeg.
 - `setup_windows.go`: the release's `webd-setup.exe` is `webd.exe` under another name. With "setup" in
   its name (or run as `webd setup`) it copies itself, downloads the tools, sets PATH and registers the app.

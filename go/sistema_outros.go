@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,15 +104,6 @@ func abrir(alvo string) {
 func abrirPasta(_, pasta string) { abrir(pasta) }
 func abrirArquivo(arq string)    { abrir(arq) }
 func abrirMidia(arq string)      { abrir(arq) }
-
-// copiar puts text in the clipboard, through the terminal.
-func copiar(s string) {
-	os.Stdout.WriteString("\033]52;c;" + base64.StdEncoding.EncodeToString([]byte(s)) + "\a")
-}
-
-// no system vault that is always there: the file is only readable by the user (0600)
-func cifrar(b []byte) ([]byte, error)   { return b, nil }
-func decifrar(b []byte) ([]byte, error) { return b, nil }
 
 // Setup is Windows only: install.sh does it on Linux.
 func ehSetup(string, []string) bool { return false }

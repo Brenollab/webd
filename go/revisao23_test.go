@@ -242,7 +242,7 @@ func TestAjustes23(t *testing.T) {
 	for i, grupo := range AJUSTES {
 		a.abaAj = i
 		for _, aj := range grupo {
-			if aj.chave == "pasta" || aj.chave == "arquivo_cookies" || aj.chave == "spotify_conta" {
+			if aj.chave == "pasta" || aj.chave == "arquivo_cookies" {
 				continue
 			}
 			antes := a.valor(aj.chave)
