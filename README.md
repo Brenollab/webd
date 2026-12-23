@@ -8,13 +8,13 @@
 One 8 MB executable: no Python, no Node, no admin. Paste a link, pick a format, done.
 Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portuguese.
 
-![start screen](docs/inicio.png)
+![webd: paste a link, pick mp3, and the song is in your Downloads folder](docs/demo.gif)
 
-| pick a format | extras |
+| pick a quality and a format | subtitles, transcripts, covers… |
 |---|---|
-| ![audio](docs/audio.png) | ![extras](docs/extras.png) |
-| **downloading** | **done** |
-| ![downloading](docs/baixando.png) | ![done](docs/pronto.png) |
+| ![video formats](docs/video.png) | ![extras](docs/extras.png) |
+| **several at once** | **settings** |
+| ![several downloads](docs/varios.png) | ![settings](docs/ajustes.png) |
 
 - **1800+ sites** through [yt-dlp](https://github.com/yt-dlp/yt-dlp): YouTube, X, Instagram, TikTok, SoundCloud…
 - **13 video and 19 audio formats**, plus subtitles, transcripts, thumbnails, comments and image galleries.
@@ -22,6 +22,10 @@ Runs on **Windows** and **Linux (Arch, Debian/Ubuntu)**, in English or Portugues
 - **Shows the video size before you download**, by resolution and format (except formats that need re-encoding, like wmv and gif).
 - **Fetches its own tools** (yt-dlp, ffmpeg, gallery-dl, deno) and checks each one's SHA-256.
 - **Leaves nothing behind:** one folder, nothing running in the background, a clean uninstall.
+
+> **webd does not break DRM.** It never decrypts, unlocks or records DRM-protected content. For Spotify links, it reads only the
+> song info (name, artist, length) and looks for the same song on open sites, YouTube and SoundCloud. Not found there,
+> not downloaded.
 
 ## Install
 
@@ -119,10 +123,6 @@ webd path                     put webd on PATH (Windows)
 Words combine (`4k av1 60fps`, `mp3 320k +thumb`, `transcript txt 720`), and a typo gets a
 suggestion (`mp33` → `mp3`). Portuguese words work too.
 
-| settings | tools |
-|---|---|
-| ![settings](docs/ajustes.png) | ![tools](docs/ferramentas.png) |
-
 Settings (`^p`): a double click (or Enter) changes the selected row.
 
 | tab | what it has |
@@ -140,7 +140,8 @@ default.
 
 - **`webd` works in PowerShell but not in cmd?** The Windows PATH probably has a stray `"`: cmd ignores
   every folder after it. Run `webd path` in PowerShell and it names the broken entry.
-- **DRM services don't work** (Netflix, Prime Video): the content is encrypted. Spotify links get the same song elsewhere.
+- **DRM services don't work** (Netflix, Prime Video): the content is encrypted, and webd doesn't break that. For Spotify links it
+  only looks for the same song on other sites.
 - If `yt-dlp.exe` vanishes right after download, Windows Defender removed it (a known false
   positive). Add the `bin` folder to its exclusions.
 - Links that failed or didn't finish are listed in `webd.log`, in webd's folder.
@@ -159,6 +160,9 @@ $env:CGO_ENABLED=0; $env:GOOS="linux"; go build -trimpath -ldflags "-s -w" -o we
 
 ## License and use
 
-The look is inspired by [yoinks](https://github.com/pablostanley/yoinks) (MIT); the code is original.
+The look (layout and a few labels) is inspired by [yoinks](https://github.com/pablostanley/yoinks), by Pablo Stanley, which is
+free to use under the MIT license. webd is a separate project with its own code, not affiliated with yoinks or endorsed by it.
+It isn't affiliated with Spotify, YouTube or any other site either.
+
 Only download what you have the right to: your own content, free content, or with the
 publisher's permission.
