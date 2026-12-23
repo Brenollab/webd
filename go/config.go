@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const VERSAO = "2.7"
+const VERSAO = "2.8"
 
 // Everything webd keeps lives next to webd.exe: tools, settings, history, log and caches.
 var ROOT, BIN, CONFIG, HIST, CACHE, LOG, CONTA, BAIXADOS string
