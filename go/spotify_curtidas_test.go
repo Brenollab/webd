@@ -56,14 +56,16 @@ func TestLerCurtidas(t *testing.T) {
 func TestTelaCurtidas(t *testing.T) {
 	dir := preparar(t)
 	fingirFerramentas()
-	CFG.Spotify, CFG.Pasta = true, dir
+	CFG.Spotify, CFG.Pasta, CFG.CurtidasConta = true, dir, false
 	a := novoApp()
 	a.tecla("\x13")
 	if a.fase != "curtidas" || a.texto != "" {
 		t.Fatal(a.fase, a.texto)
 	}
-	for _, id := range []string{"pt", "en"} {
-		CFG.Lingua = id
+	for i := range 6 { // each language: file, form and signed in
+		CFG.Lingua = []string{"pt", "en"}[i/3]
+		a.trocarCurtidas(i%3 > 0)
+		a.conectado = i%3 == 2
 		for _, d := range [][2]int{{40, 24}, {80, 24}, {120, 30}} {
 			tela := ""
 			for _, l := range a.quadro(d[0], d[1]) {
@@ -80,6 +82,7 @@ func TestTelaCurtidas(t *testing.T) {
 			}
 		}
 	}
+	a.trocarCurtidas(false)
 	arq := filepath.Join(dir, "my_spotify_data.zip")
 	a.abriuT = time.Time{}
 	a.tecla("colar:" + filepath.Join(dir, "nothing.zip"))

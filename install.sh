@@ -76,7 +76,7 @@ if [ ! -f "$origem/go/webd-linux" ] || [ "$origem" = "$destino" ]; then
 fi
 
 mkdir -p "$destino"
-# an update keeps bin/, config.json, historico.json and webd.log
+# an update keeps bin/, config.json, historico.json, spotify.login and webd.log
 cp "$origem/go/webd-linux" "$destino/webd.novo" && chmod +x "$destino/webd.novo" && mv -f "$destino/webd.novo" "$destino/webd"
 cp "$origem/install.sh" "$origem/README.md" "$destino/"
 rm -f "$destino/instalar.sh"  # old name

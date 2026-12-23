@@ -21,7 +21,7 @@ sandbox/
 .venv/
 historico.json
 baixados.json*
-# Spotify: the old login, and the copy of your data
+# Spotify: the login, encrypted, and the copy of your data
 spotify.login*
 my_spotify_data*
 YourLibrary.json

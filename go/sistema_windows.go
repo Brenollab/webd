@@ -142,6 +142,38 @@ func abrirPasta(arq, pasta string) {
 
 func abrirMidia(arq string) { explorer("", arq) }
 
+// copiar puts text in the clipboard.
+func copiar(s string) {
+	c := exec.Command("clip")
+	c.Stdin = strings.NewReader(s)
+	c.Run()
+}
+
+// cifrar and decifrar use DPAPI: only this Windows user can open the result.
+func cifrar(b []byte) ([]byte, error) {
+	return dpapi(b, func(de, para *windows.DataBlob) error {
+		return windows.CryptProtectData(de, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, para)
+	})
+}
+
+func decifrar(b []byte) ([]byte, error) {
+	return dpapi(b, func(de, para *windows.DataBlob) error {
+		return windows.CryptUnprotectData(de, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, para)
+	})
+}
+
+func dpapi(b []byte, f func(de, para *windows.DataBlob) error) ([]byte, error) {
+	if len(b) == 0 {
+		return nil, os.ErrInvalid
+	}
+	var r windows.DataBlob
+	if err := f(&windows.DataBlob{Size: uint32(len(b)), Data: &b[0]}, &r); err != nil {
+		return nil, err
+	}
+	defer windows.LocalFree(windows.Handle(unsafe.Pointer(r.Data)))
+	return slices.Clone(unsafe.Slice(r.Data, r.Size)), nil
+}
+
 func abrirArquivo(arq string) { abrirSolto("notepad", arq) }
 
 var (

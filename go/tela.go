@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -454,9 +455,11 @@ type App struct {
 	selI                     int
 	ferrs                    []ferramenta
 	selF                     int
-	instalando, passo        string // tool being installed and its latest message
-	curtidasDepois           string // links to send once the liked songs file is read
-	confirma                 string // key that, pressed again, deletes
+	instalando, passo        string             // tool being installed and its latest message
+	curtidasDepois           string             // links to send once the liked songs can be read
+	curtConta, conectado     bool               // liked songs screen: on the login tab, already signed in
+	entrando                 context.CancelFunc // stops waiting for the login, nil when not waiting
+	confirma                 string             // key that, pressed again, deletes
 	confirmaT, ferrT         time.Time
 }
 
@@ -1109,8 +1112,9 @@ func (a *App) sondarSpotify(spec *Spec, rotulo string) {
 		if gen != a.gen {
 			return
 		}
-		if errors.Is(err, errSemArquivo{}) {
+		if entrar := errors.Is(err, errEntrar{}); entrar || errors.Is(err, errSemArquivo{}) {
 			a.abrirCurtidas(strings.TrimSpace(strings.Join(links, " ") + " " + rotulo))
+			a.conectado = a.conectado && !entrar // the login ran out
 			return
 		}
 		if err != nil {
@@ -1718,10 +1722,7 @@ func (a *App) tecla(k string) bool {
 	case "input", "pasta", "nome", "curtidas", "corte", "cookies":
 		hist := lerHistorico()
 		switch {
-		case f == "curtidas" && k == "\x1b":
-			a.voltar(false)
-		case f == "curtidas" && k == "\r":
-			a.teclaCurtidas()
+		case f == "curtidas" && a.teclaCurtidas(k):
 		case k == "\x13" && f == "input" && CFG.Spotify: // ^s
 			a.abrirCurtidas(CURTIDAS)
 		case k == "\x0e" && f == "input": // ^n
@@ -1806,7 +1807,7 @@ func (a *App) tecla(k string) bool {
 			if f == "pasta" || f == "cookies" || f == "curtidas" {
 				cola = strings.TrimSpace(k[6:]) // a folder name may have two spaces in a row
 			}
-			if (f == "pasta" || f == "cookies" || f == "curtidas") && filepath.IsAbs(expandir(cola)) { // takes the place of the old one
+			if (f == "curtidas" && a.curtConta) || (f == "pasta" || f == "cookies" || f == "curtidas") && filepath.IsAbs(expandir(cola)) { // takes the place of the old one
 				a.texto = ""
 			}
 			a.texto += cola
@@ -2010,7 +2011,7 @@ func (a *App) atalhos() []atalho {
 	case "pasta", "nome", "corte", "cookies":
 		return []atalho{{"↵", "ok"}, {"esc", tx("voltar")}}
 	case "curtidas":
-		return []atalho{{"↵", a.botaoCurtidas()}, {"esc", tx("voltar")}}
+		return a.atalhosCurtidas()
 	case "probe":
 		return []atalho{{"esc", tx("cancelar")}, {"^c", tx("sair")}}
 	case "baixando":
@@ -2174,7 +2175,7 @@ func (a *App) quadro(cols, rows int) []linha {
 			linhas = append(append(linhas, linha{}), a.painelLista(cols, 4, gira, false)...)
 		}
 	case "curtidas":
-		linhas = append(linhas, a.painelCurtidas(cols)...)
+		linhas = append(linhas, a.painelCurtidas(cols, gira)...)
 	case "probe":
 		u := corta(strings.Join(a.urls, " "), bw-6)
 		linhas = append(linhas, caixa(plataforma(a.urls[0]), linha{{padDir(u, bw-6), DM}}, bw, tx("botao"), true)...)
@@ -2559,6 +2560,11 @@ func (a *App) desenhar() {
 	}
 	if a.fase == "curtidas" {
 		alvos["  "+a.botaoCurtidas()+"  "] = alvo{"\r", 1, 0}
+		outra := "sp_aba_conta"
+		if a.curtConta {
+			outra = "sp_aba_arq"
+		}
+		alvos[t(outra)] = alvo{"\t", 0, 0}
 	}
 	if a.fase == "falta" {
 		alvos[tx("falta_sim", "x", a.falta)] = alvo{"\r", 1, 4}

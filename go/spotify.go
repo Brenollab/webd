@@ -24,7 +24,7 @@ import (
 // faixa is one song of a Spotify link.
 type faixa struct {
 	titulo, artistas, album string
-	seg                     float64 // 0 for a liked song: the file has no lengths
+	seg                     float64 // 0 for a liked song from the file, which has no lengths
 	n                       int     // place in the list, 0 for a song on its own or a liked one
 	de, url                 string  // the link pasted and the song's own
 	pasta                   string  // folder of the list, inside the download folder
@@ -81,6 +81,9 @@ func lerSpotify(link string) (Info, []faixa, error) {
 		cancel()
 	}
 	if reCurtidas.MatchString(link) {
+		if viaConta() {
+			return curtidasDaConta()
+		}
 		return lerCurtidas(CFG.ArquivoCurtidas)
 	}
 	m := reSpotID.FindStringSubmatch(link)
