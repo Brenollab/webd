@@ -49,7 +49,7 @@ func chaveBaixados(s Spec, url, pasta string) string {
 	return strings.Join([]string{url, s.Tipo, s.Ext, s.corteTxt(), pasta}, "|")
 }
 
-// jaBaixados writes the list yt-dlp must skip; "" when there is nothing to skip.
+// jaBaixados writes the list yt-dlp must skip. It adds to it what it downloads, so a second try goes on from there.
 func jaBaixados(chave string) (arq string, tem []string) {
 	travaBaixados.Lock()
 	defer travaBaixados.Unlock()
@@ -59,16 +59,15 @@ func jaBaixados(chave string) (arq string, tem []string) {
 			linhas, tem = append(linhas, id), append(tem, onde)
 		}
 	}
-	if len(linhas) == 0 {
-		return
-	}
 	os.MkdirAll(CACHE, 0o755)
 	f, err := os.CreateTemp(CACHE, "webd-*.txt")
 	if err != nil {
 		return "", nil
 	}
 	defer f.Close()
-	f.WriteString(strings.Join(linhas, "\n") + "\n")
+	for _, l := range linhas {
+		f.WriteString(l + "\n")
+	}
 	return f.Name(), tem
 }
 

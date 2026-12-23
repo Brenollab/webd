@@ -245,7 +245,7 @@ func escolherFaixa(f faixa, cs []candidato) (melhor *candidato, oficial bool) {
 		}
 		onde, canalJ := junto(c.Titulo+" "+canal), junto(canal)
 		artista, dono := false, c.Conferir
-		for _, a := range strings.Split(f.artistas, ", ") {
+		for _, a := range append(strings.Split(f.artistas, ", "), f.artistas) { // or one name with a comma in it
 			if j := junto(a); j != "" && strings.Contains(onde, j) {
 				artista = true
 				dono = dono || canalJ == j || canalJ == j+"topic" || canalJ == j+"vevo"
@@ -323,10 +323,13 @@ func buscar(fonte, texto, nav string, cb evento) ([]candidato, string) {
 
 // procurar finds the song in one source.
 func (f faixa) procurar(fonte, nav string, cb evento) (*candidato, string) {
+	sem := f.seg == 0
 	artista, _, _ := strings.Cut(f.artistas, ", ")
+	if sem { // the liked songs file only names the main one
+		artista = f.artistas
+	}
 	titulo := ou(strings.TrimSpace(reSobra.ReplaceAllString(f.titulo, "")), f.titulo)
 	cs, erro := buscar(fonte, artista+" "+titulo, nav, cb)
-	sem := f.seg == 0
 	if sem {
 		f.seg = tempoProvavel(f, cs)
 	}

@@ -104,7 +104,7 @@ func TestBaixados(t *testing.T) {
 	if string(b) != "youtube a\n" || len(tem) != 1 { // b's file is gone: download it again
 		t.Fatalf("%q %v", b, tem)
 	}
-	if arq, _ = jaBaixados("other"); arq != "" {
+	if arq, tem = jaBaixados("other"); arq == "" || len(tem) != 0 {
 		t.Fatal(arq)
 	}
 }

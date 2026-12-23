@@ -19,7 +19,7 @@ destino="$dl/webd"
 tirar_linha() { # the PATH line this installer added, and only that one
     for rc in "$HOME/.bashrc" "$HOME/.zshrc"; do
         [ -f "$rc" ] && grep -qF "$MARCA" "$rc" || continue
-        grep -vF "$MARCA" "$rc" > "$rc.webd-tmp" && cat "$rc.webd-tmp" > "$rc" && rm -f "$rc.webd-tmp"
+        { grep -vF "$MARCA" "$rc" || true; } > "$rc.webd-tmp" && cat "$rc.webd-tmp" > "$rc" && rm -f "$rc.webd-tmp"
     done
 }
 

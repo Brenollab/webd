@@ -86,7 +86,11 @@ func (a *App) abrirItens() {
 		for _, b := range a.info.Entries {
 			var e entrada1
 			_ = json.Unmarshal(b, &e)
-			nome(ou(e.Title, strings.ReplaceAll(path.Base(e.URL), "-", " "), e.ID), e.Duration)
+			end := ""
+			if e.URL != "" {
+				end = strings.ReplaceAll(path.Base(e.URL), "-", " ")
+			}
+			nome(ou(e.Title, end, e.ID, "?"), e.Duration)
 		}
 	}
 	if len(a.marc) != len(a.itens) {

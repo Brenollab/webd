@@ -54,7 +54,7 @@ var TXT_TELA = map[string]map[string]string{
 		"falta_tit":  "falta o {x}", "falta_q": "isso precisa dele. baixar agora (~{mb} MB) e continuar?",
 		"falta_vai": "baixando o {x}, depois segue sozinho", "falta_sim": "↵ baixar o {x}", "falta_nao": "agora não", "sem": "sem {x}",
 		"videos": "{n} vídeos", "sem_conv": "sem converter", "melhor": "melhor", "kbps": "kbps do áudio",
-		"musicas": "músicas: {n}", "procurando": "procurando", "faltaram": "tentar de novo as que faltaram",
+		"musicas": "músicas: {n}", "procurando": "procurando", "faltaram": "tentar de novo o que faltou",
 		"so_spotify": "mande os links do Spotify separados dos outros",
 		"demora":     "converte: demora", "imagens": "imagens: {n}", "formato": "formato", "abrir_arq": "abrir arquivo",
 		"cortar": "só um trecho", "corte_tit": "Trecho, ex.: 1:20-2:45", "corte_fora": "o vídeo só tem {x}",
@@ -95,7 +95,7 @@ var TXT_TELA = map[string]map[string]string{
 		"falta_tit":  "{x} is missing", "falta_q": "this needs it. download it now (~{mb} MB) and go on?",
 		"falta_vai": "downloading {x}, then it goes on by itself", "falta_sim": "↵ download {x}", "falta_nao": "not now", "sem": "no {x}",
 		"videos": "{n} videos", "sem_conv": "no conversion", "melhor": "best", "kbps": "audio kbps",
-		"musicas": "songs: {n}", "procurando": "searching", "faltaram": "retry the missing ones",
+		"musicas": "songs: {n}", "procurando": "searching", "faltaram": "retry what failed",
 		"so_spotify": "send Spotify links apart from the others",
 		"demora":     "converts: slow", "imagens": "images: {n}", "formato": "format", "abrir_arq": "open file",
 		"cortar": "just a part", "corte_tit": "Part, e.g. 1:20-2:45", "corte_fora": "the video is only {x} long",
@@ -1008,24 +1008,30 @@ func (a *App) baixar(spec Spec, rotulo string) {
 		if faixas != nil {
 			break
 		}
-		tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: u, umaParte: spec.Tipo == "audio"}}
+		titulo := u
 		if i == 0 && a.info != nil && a.info.Title != "" {
-			tf.prog.titulo = ou(spec.Nome, a.info.Title)
+			titulo = ou(spec.Nome, a.info.Title)
 		}
-		if spec.Tipo != "galeria" {
-			tf.spec.Temp = pastaTemp(u, rotulo+"|"+spec.Nome+"|"+spec.Itens)
-		}
-		if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
-			return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome && x.spec.Itens == spec.Itens
-		}) {
-			continue // already downloading exactly this
-		}
-		a.tarefas = append(a.tarefas, tf)
-		marcar(u, "fila", "")
-		a.fimT.Add(1)
-		go a.rodar(tf, CFG.Pasta, a.vagas)
+		a.porLink(u, titulo, info, spec, rotulo)
 	}
 	a.fase, a.selT, a.mexeu = "baixando", len(a.tarefas)-1, false
+}
+
+// porLink queues one link.
+func (a *App) porLink(u, titulo, info string, spec Spec, rotulo string) {
+	if slices.ContainsFunc(a.tarefas, func(x *tarefa) bool {
+		return !x.terminou && x.url == u && x.prog.rot == rotulo && x.spec.Nome == spec.Nome && x.spec.Itens == spec.Itens
+	}) {
+		return // already downloading exactly this
+	}
+	if spec.Tipo != "galeria" {
+		spec.Temp = pastaTemp(u, rotulo+"|"+spec.Nome+"|"+spec.Itens)
+	}
+	tf := &tarefa{url: u, info: info, spec: spec, prog: progTela{rot: rotulo, titulo: titulo, umaParte: spec.Tipo == "audio"}}
+	a.tarefas = append(a.tarefas, tf)
+	marcar(u, "fila", "")
+	a.fimT.Add(1)
+	go a.rodar(tf, CFG.Pasta, a.vagas)
 }
 
 // porFaixa queues one song of a Spotify link.
@@ -1049,15 +1055,20 @@ func (a *App) refazer() {
 	a.tarefas = nil
 	ytBarrado.Store(false)
 	for _, tf := range velhas {
-		if tf.faixa != nil && !tf.res.ok {
+		if tf.res.ok {
+			continue
+		}
+		if tf.faixa != nil {
 			a.porFaixa(*tf.faixa, tf.spec, tf.prog.rot)
+		} else {
+			a.porLink(tf.url, tf.prog.titulo, "", tf.spec, tf.prog.rot)
 		}
 	}
 	a.fase, a.selT, a.mexeu = "baixando", 0, false
 }
 
 func (a *App) faltaram() bool {
-	return slices.ContainsFunc(a.tarefas, func(tf *tarefa) bool { return tf.faixa != nil && tf.terminou && !tf.res.ok })
+	return slices.ContainsFunc(a.tarefas, func(tf *tarefa) bool { return tf.terminou && !tf.res.ok })
 }
 
 // sondarSpotify reads the links and opens the picker; with a spec (typed words) it goes straight on.
@@ -1268,10 +1279,10 @@ func (a *App) concluir() {
 	arq, erro, det, oks := CFG.Pasta, "", "", 0
 	var links, faltam []string
 	for _, tf := range a.tarefas {
+		if !tf.res.ok {
+			faltam = append(faltam, tf.prog.titulo)
+		}
 		if tf.faixa != nil {
-			if !tf.res.ok {
-				faltam = append(faltam, tf.faixa.nome())
-			}
 			if !slices.Contains(links, tf.faixa.de) {
 				links = append(links, tf.faixa.de)
 			}
@@ -1298,7 +1309,7 @@ func (a *App) concluir() {
 	if oks == 0 {
 		a.urls = links // "try again" retries what failed, not the last link typed
 		a.mostrarErro(erro, false)
-		a.refaz = len(faltam) > 0
+		a.refaz = len(a.tarefas) > 1 || a.tarefas[0].faixa != nil // one link: open it again, to pick something else
 		return
 	}
 	if len(faltam) > 0 {

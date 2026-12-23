@@ -60,6 +60,7 @@ type resultado struct {
 	titulo   string
 	arquivos []string
 	erro     string
+	tentar   bool        // some error is worth a try with deno
 	nota     string      // said along with the success
 	ids      []string    // what yt-dlp calls each file's video, in the order of arquivos
 	proc     *os.Process // still in vivos: a live that stopped halfway, with its file to be saved
@@ -168,6 +169,7 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func(resultado)) res
 			r.arquivos, r.ids = append(r.arquivos, linha[2:]), append(r.ids, id)
 		case strings.Contains(linha, "ERROR:"):
 			r.erro = strings.TrimSpace(strings.SplitN(linha, "ERROR:", 2)[1])
+			r.tentar = r.tentar || RETENTAR.MatchString(r.erro)
 		}
 	}
 	r.ok = c.Wait() == nil
@@ -319,15 +321,18 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			jeitos = append(jeitos, jeito{"", false})
 		}
 		var conv *conversao
+		var antes resultado // what earlier tries got from a playlist
 		var entregues, jaTem []string
-		chave := ""
-		if s.Mods["playlist"] && CFG.GuardarHistorico && (s.Tipo == "video" || s.Tipo == "audio") {
-			chave = chaveBaixados(s, url, pasta)
+		chave, lista := "", s.Mods["playlist"] && (s.Tipo == "video" || s.Tipo == "audio")
+		if lista {
+			if CFG.GuardarHistorico {
+				chave = chaveBaixados(s, url, pasta)
+			}
 			if s.Pular, jaTem = jaBaixados(chave); s.Pular != "" {
 				defer os.Remove(s.Pular)
 			}
 		}
-		for _, j := range jeitos {
+		for i, j := range jeitos {
 			var cmd []string
 			cmd, conv = cmdYtdlp(s, url, pasta, j.info, j.rapido)
 			r = rodarYtdlp(cmd, quieto, cb, func(rp resultado) {
@@ -348,10 +353,18 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 				}
 				break // never again: it would start another recording
 			}
+			if lista && !r.ok && r.tentar && len(r.arquivos) > 0 && i < len(jeitos)-1 && s.Pular != "" && !cancelado() { // only what was refused
+				antes.arquivos, antes.ids = append(antes.arquivos, r.arquivos...), append(antes.ids, r.ids...)
+				continue
+			}
 			// cached media links expire, so any failure there retries fresh
 			if r.ok || len(r.arquivos) > 0 || cancelado() || (j.info == "" && !RETENTAR.MatchString(r.erro)) {
 				break
 			}
+		}
+		r.arquivos, r.ids = append(antes.arquivos, r.arquivos...), append(antes.ids, r.ids...)
+		if lista && r.ok && len(r.arquivos)+len(jaTem) == 0 {
+			r.ok, r.erro = false, t(map[bool]string{true: "itens_fora", false: "nao_tem"}[s.Itens != ""])
 		}
 		if len(r.arquivos) > 0 && !cancelado() { // one private video must not fail the rest of a playlist
 			if r.ok || len(r.arquivos) == 1 && !s.Mods["playlist"] {
@@ -687,6 +700,9 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 	switch {
 	case quieto && r.ok:
 		fmt.Printf("  %s✓%s %s\n", GR, R, nome)
+		if r.erro != "" { // part of a playlist
+			falha(r.erro)
+		}
 	case quieto:
 		fmt.Printf("  %s✗%s %s  %s%s%s\n", RD, R, url, DM, r.erro, R)
 	case r.ok:

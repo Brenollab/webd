@@ -90,10 +90,8 @@ func cli(args []string) int {
 		}
 		return false
 	})
-	if len(spot) > 0 && !spotifyCLI(spot, s, pasta) {
-		return 1
-	}
-	if len(urls) == 0 || baixar(urls, s, pasta, jobs) {
+	certo := len(spot) == 0 || spotifyCLI(spot, s, pasta)
+	if (len(urls) == 0 || baixar(urls, s, pasta, jobs)) && certo {
 		return 0
 	}
 	return 1
