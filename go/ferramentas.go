@@ -534,14 +534,15 @@ func estado(prog string) (string, string) {
 	return local, remoto
 }
 
-// ferramentas shows the versions; acao "a" installs/updates what is pending.
-func ferramentas(acao string) {
+// ferramentas shows the versions; acao "a" installs/updates what is pending. False when something didn't install.
+func ferramentas(acao string) bool {
 	if acao == "" {
 		fmt.Printf("  %s%s%s", DM, t("consultando"), R)
 	}
 	type linha struct{ prog, local, est string }
 	linhas := make([]linha, len(PROGS))
-	feito := make(chan bool)
+	feito, nova := make(chan bool), make(chan string, 1)
+	go func() { nova <- versaoNova(API_WEBD) }()
 	for i, p := range PROGS { // the four version checks at once
 		go func() {
 			l, e := estado(p)
@@ -567,11 +568,14 @@ func ferramentas(acao string) {
 		}
 		fmt.Printf("  %-12s%s%-14s%s%s\n", l.prog, DM, ou(l.local, "—"), R, marca)
 	}
+	certo := true
 	if acao == "a" {
 		pend := 0
 		for _, l := range linhas {
-			if l.est != "em_dia" && l.est != "sem_rede" {
-				instalar(l.prog)
+			if l.est == "sem_rede" {
+				pend++ // not known to be up to date
+			} else if l.est != "em_dia" {
+				certo = instalar(l.prog) && certo
 				pend++
 			}
 		}
@@ -579,6 +583,10 @@ func ferramentas(acao string) {
 			fmt.Printf("  %s%s%s\n", DM, t("nada"), R)
 		}
 	}
+	if v := <-nova; v != "" {
+		fmt.Printf("  %s%s%s  %s\n", YL, tx("versao", "x", v), R, SITE_VERSOES)
+	}
+	return certo
 }
 
 // peso: bytes webd's copy of prog takes in bin.

@@ -15,7 +15,7 @@ import (
 func TestTranscricaoPastaComColchetes(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "music [2024]")
 	os.MkdirAll(filepath.Join(dir, "v"), 0o755)
-	os.WriteFile(filepath.Join(dir, "v", "v.en.json3"), []byte(`{"events":[{"tStartMs":1000,"segs":[{"utf8":"hi"}]}]}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "v", "v.webd-tr.en.json3"), []byte(`{"events":[{"tStartMs":1000,"segs":[{"utf8":"hi"}]}]}`), 0o644)
 	if n := converterTranscricoes("txt", dir, time.Now().Add(-time.Minute)); n != 1 || !existe(filepath.Join(dir, "v", "v.en.txt")) {
 		t.Fatal(n)
 	}

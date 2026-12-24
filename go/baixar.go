@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,6 +62,7 @@ type resultado struct {
 	erro     string
 	tentar   bool        // some error is worth a try with deno
 	nota     string      // said along with the success
+	semLeg   string      // why a caption was refused
 	ids      []string    // what yt-dlp calls each file's video, in the order of arquivos
 	proc     *os.Process // still in vivos: a live that stopped halfway, with its file to be saved
 }
@@ -167,6 +168,8 @@ func rodarYtdlp(cmd []string, quieto bool, cb evento, outro func(resultado)) res
 			}
 		case strings.HasPrefix(linha, "@F"):
 			r.arquivos, r.ids = append(r.arquivos, linha[2:]), append(r.ids, id)
+		case strings.Contains(linha, "Unable to download video subtitles"):
+			_, r.semLeg, _ = strings.Cut(linha, "': ")
 		case strings.Contains(linha, "ERROR:"):
 			r.erro = strings.TrimSpace(strings.SplitN(linha, "ERROR:", 2)[1])
 			r.tentar = r.tentar || RETENTAR.MatchString(r.erro)
@@ -248,7 +251,11 @@ func rodarGaleria(s Spec, url, pasta string, quieto bool, cb evento) resultado {
 			}
 		}
 	}
-	ok := c.Wait() == nil || (n > 0 && erro != "") // one broken picture must not fail the rest
+	fim := c.Wait() == nil
+	ok := n > 0 && (fim || erro != "") // one broken picture must not fail the rest
+	if fim && n == 0 {
+		erro = ou(erro, t("nao_tem"))
+	}
 	soltar(c.Process)
 	if cb != nil {
 		cb("fim", c.Process)
@@ -295,6 +302,10 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 		default:
 			url, s.Nome = p.url, ou(s.Nome, p.titulo)
 		}
+	}
+	if s.Tipo != "galeria" && reLinkLista.MatchString(url) { // a playlist, even without the word
+		s.Mods = maps.Clone(s.Mods)
+		s.Mods["playlist"] = true
 	}
 	// a single download is finished apart and only then handed over: yt-dlp would take an old file with
 	// the same name (another quality, another video) as this one, already done
@@ -391,8 +402,16 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 		} else if chave != "" && r.ok && len(jaTem) > 0 {
 			r.arquivos, r.nota = jaTem[:1], t("ja_tem")
 		}
+		if r.ok && (s.Tipo == "desc" || s.Tipo == "comentarios" && s.Ext != "json") {
+			if r.arquivos = paraTexto(s.Tipo, pasta, inicio); len(r.arquivos) == 0 {
+				r.ok, r.erro = false, ou(r.erro, t("nao_tem"))
+			}
+		}
+		if r.ok && aparte && s.Mods["capitulos"] && !cancelado() {
+			r.nota = arrumarCapitulos(pasta, s.Tipo == "audio" && CFG.AudioCapaETags, cb)
+		}
 		if r.ok && s.Tipo == "tr" && converterTranscricoes(s.Trf, pasta, inicio) == 0 {
-			r.ok, r.erro = false, ou(r.erro, t("sem_legenda"))
+			r.ok, r.erro = false, ou(r.erro, r.semLeg, t("sem_legenda"))
 		}
 		if r.ok && aparte && !cancelado() {
 			var erro string
@@ -400,9 +419,12 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 			r.arquivos = append(entregues, r.arquivos...)
 			if r.erro = ou(erro, r.erro); erro != "" || len(r.arquivos) == 0 {
 				r.ok = false
-				r.erro = ou(r.erro, t(map[bool]string{true: "sem_legenda", false: "nao_tem"}[s.Tipo == "legenda"]))
+				r.erro = ou(r.erro, r.semLeg, t(map[bool]string{true: "sem_legenda", false: "nao_tem"}[s.Tipo == "legenda"]))
 			}
 		}
+	}
+	if r.ok && r.semLeg != "" {
+		r.nota = ou(r.nota, t("falta_leg", "x", explicar(r.semLeg)))
 	}
 	r.erro = explicar(r.erro)
 	return r
@@ -419,6 +441,9 @@ func entregar(de, para string) (feitos []string, erro string) {
 	for _, it := range itens {
 		alvo := filepath.Join(para, it.Name())
 		ext := filepath.Ext(alvo)
+		if it.IsDir() {
+			ext = ""
+		}
 		for i := 2; CFG.Repetido == "copia" && existe(alvo); i++ {
 			alvo = filepath.Join(para, fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(it.Name(), ext), i, ext))
 		}
@@ -431,10 +456,19 @@ func entregar(de, para string) (feitos []string, erro string) {
 	return
 }
 
-// mover: a rename, or a copy when the folder is on another drive.
+// mover: a rename, or a copy when the folder is on another drive. A folder joins the one already there.
 func mover(de, para string) error {
 	if os.Rename(de, para) == nil {
 		return nil
+	}
+	if itens, err := os.ReadDir(de); err == nil {
+		err = os.MkdirAll(para, 0o755)
+		for _, it := range itens {
+			if e := mover(filepath.Join(de, it.Name()), filepath.Join(para, it.Name())); e != nil {
+				err = e
+			}
+		}
+		return err
 	}
 	src, err := os.Open(de)
 	if err != nil {
@@ -490,6 +524,7 @@ var errosComuns = []struct {
 	chave string
 }{
 	{regexp.MustCompile(`(?i)getaddrinfo failed|Failed to resolve|Name or service not known|name resolution|No address associated`), "e_internet"},
+	{regexp.MustCompile(`HTTP Error 429|Too Many Requests`), "e_muitos"},
 	{regexp.MustCompile(`(?i)No space left on device`), "e_disco"},
 	{regexp.MustCompile(`(?i)in your country|from your location|geo.?restrict|IP address is blocked`), "e_pais"},
 	{regexp.MustCompile(`(?i)private video|video is private`), "e_privado"},
@@ -597,13 +632,10 @@ func trechosJSON3(arq string) ([]trecho, error) {
 // travaTr: a transcript converts every caption file in the folder, so one download at a time
 var travaTr sync.Mutex
 
-// converterTranscricoes: json3 captions → [HH:MM:SS] text in md/txt/json.
+// converterTranscricoes: captions → [HH:MM:SS] text in md/txt/json.
 // Languages with the same text collapse into one file.
 func converterTranscricoes(trf, pasta string, desde time.Time) int {
-	arqs, _ := fs.Glob(os.DirFS(pasta), "*/*.json3") // the folder's own name may have [ ]
-	for i := range arqs {
-		arqs[i] = filepath.Join(pasta, arqs[i])
-	}
+	arqs := achados(pasta, "*."+MARCA_TR+".*")
 	sort.Slice(arqs, func(i, j int) bool {
 		di, dj := filepath.Dir(arqs[i]), filepath.Dir(arqs[j])
 		if di != dj {
@@ -616,8 +648,9 @@ func converterTranscricoes(trf, pasta string, desde time.Time) int {
 		if st, err := os.Stat(arq); err != nil || st.ModTime().Before(desde) {
 			continue
 		}
-		trechos, err := trechosJSON3(arq)
-		if err != nil {
+		trechos := lerTrechos(arq)
+		if len(trechos) == 0 {
+			os.Remove(arq)
 			continue
 		}
 		chaveS := filepath.Dir(arq)
@@ -629,11 +662,7 @@ func converterTranscricoes(trf, pasta string, desde time.Time) int {
 			continue
 		}
 		vistos[chaveS] = true
-		base := strings.TrimSuffix(filepath.Base(arq), ".json3")
-		titulo, idioma := base, ""
-		if i := strings.LastIndex(base, "."); i >= 0 {
-			titulo, idioma = base[:i], base[i+1:]
-		}
+		titulo, idioma, _ := strings.Cut(strings.TrimSuffix(filepath.Base(arq), filepath.Ext(arq)), "."+MARCA_TR+".")
 		var corpo string
 		switch trf {
 		case "json":
@@ -665,7 +694,7 @@ func converterTranscricoes(trf, pasta string, desde time.Time) int {
 			}
 			corpo = strings.Join(partes, "\n") + "\n"
 		}
-		if os.WriteFile(strings.TrimSuffix(arq, ".json3")+"."+trf, []byte(corpo), 0o644) == nil {
+		if os.WriteFile(filepath.Join(filepath.Dir(arq), titulo+"."+idioma+"."+trf), []byte(corpo), 0o644) == nil {
 			os.Remove(arq)
 			feitos++
 		}
@@ -702,6 +731,8 @@ func baixarUm(s Spec, url, pasta string, quieto bool) bool {
 		fmt.Printf("  %s✓%s %s\n", GR, R, nome)
 		if r.erro != "" { // part of a playlist
 			falha(r.erro)
+		} else if r.nota != "" {
+			fmt.Printf("    %s%s%s\n", DM, r.nota, R)
 		}
 	case quieto:
 		fmt.Printf("  %s✗%s %s  %s%s%s\n", RD, R, url, DM, r.erro, R)
@@ -765,17 +796,18 @@ func baixar(urls []string, s Spec, pasta string, jobs int) bool {
 	return ok == len(urls)
 }
 
-func listarFormatos(url, nav string) {
+func listarFormatos(url, nav string) bool {
 	if garantir("yt-dlp") {
-		args := []string{"-F", "-q", "--no-playlist", "--no-warnings"}
+		args := []string{"-F", "-q", "--no-playlist", "--no-warnings", "--cache-dir", filepath.Join(CACHE, "yt-dlp")}
 		args = append(args, login(nav)...)
 		if d := achar("deno"); d != "" {
 			args = append(args, "--js-runtimes", "deno:"+d)
 		}
 		c := comando(achar("yt-dlp"), append(args, url)...)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr
-		c.Run()
+		return c.Run() == nil
 	}
+	return false
 }
 
 var reAdulto = regexp.MustCompile(`(?i)porn|xxx|hentai|xvideos|xnxx|xham|fap|rule34|nsfw|redtube|` +

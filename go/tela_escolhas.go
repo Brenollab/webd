@@ -13,13 +13,22 @@ const (
 	SITE_VERSOES = "https://github.com/Brenollab/webd/releases/latest"
 )
 
-// verVersao asks GitHub once per opening whether there is a newer webd. It only tells: the user updates.
-func (a *App) verVersao(api string) {
+// versaoNova: the newer webd on GitHub, "" when there is none.
+func versaoNova(api string) string {
 	var r release
-	if !CFG.AvisarVersao || !lerJSON(api, &r) {
+	lerJSON(api, &r)
+	if v := strings.TrimPrefix(r.Tag, "v"); reNum.MatchString(v) && !novaOuIgual(VERSAO, v) {
+		return v
+	}
+	return ""
+}
+
+// verVersao looks once per opening. It only tells: the user updates.
+func (a *App) verVersao(api string) {
+	if !CFG.AvisarVersao {
 		return
 	}
-	if v := strings.TrimPrefix(r.Tag, "v"); reNum.MatchString(v) && !novaOuIgual(VERSAO, v) {
+	if v := versaoNova(api); v != "" {
 		a.mu.Lock()
 		a.versaoNova = v
 		a.mu.Unlock()

@@ -164,6 +164,8 @@ var EXTRAS = []extra{
 	{"info · json", "info · json", []string{"info"}},
 	{"descrição", "description", []string{"desc"}},
 	{"comentários (1000)", "comments (1000)", []string{"comentarios"}},
+	{"capítulos separados · mp4", "split by chapters · mp4", []string{"capitulos", "mp4"}},
+	{"capítulos separados · mp3", "split by chapters · mp3", []string{"capitulos", "mp3"}},
 	{"galeria · imagens", "gallery · images", []string{"galeria"}},
 	{"galeria · zip", "gallery · zip", []string{"galeria", "zip"}},
 }
@@ -365,6 +367,7 @@ type Info struct {
 	Type          string            `json:"_type"`
 	PlaylistCount int               `json:"playlist_count"`
 	Entries       []json.RawMessage `json:"entries"`
+	Chapters      []json.RawMessage `json:"chapters"`
 	Formats       []formato         `json:"formats"`
 	faixas        []faixa           // songs of a Spotify link
 }
@@ -581,6 +584,9 @@ func (a *App) opcoes() []opcao {
 	var ops []opcao
 	for _, e := range EXTRAS {
 		if a.info != nil && a.info.Type == "galeria" && e.palavras[0] != "galeria" {
+			continue
+		}
+		if e.palavras[0] == "capitulos" && (a.info == nil || len(a.info.Chapters) < 2 || a.playlist) {
 			continue
 		}
 		rot := e.pt

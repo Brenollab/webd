@@ -80,7 +80,7 @@ var OPCOES = map[string][]any{
 	"arquivo_repetido":      {"copia", "troca"},
 	"aba_do_link":           {"auto", "video", "audio"},
 	"qualidade_padrao":      {0, 2160, 1440, 1080, 720, 480, 360}, // 0: the best
-	"idioma_legenda":        {"pt,en", "pt", "en", "es", "all"},
+	"idioma_legenda":        {"pt,en", "pt", "en", "es", "fr", "de", "it", "ja", "ko", "all"},
 	"audio_padrao":          paraAny(append(slices.Clone(AUDIOS), "audio")),
 	"kbps_padrao":           paraAny(KBPS),
 	"downloads_juntos":      {1, 2, 3, 4, 5, 6},

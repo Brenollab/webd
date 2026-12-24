@@ -204,8 +204,8 @@ func TestTranscricao(t *testing.T) {
 	sub := filepath.Join(dir, "Video")
 	os.MkdirAll(sub, 0o755)
 	j := `{"events":[{"tStartMs":0,"segs":[{"utf8":"Oi "},{"utf8":"mundo"}]},{"tStartMs":3500,"segs":[{"utf8":"\n"}]},{"tStartMs":61000,"segs":[{"utf8":"tchau"}]}]}`
-	os.WriteFile(filepath.Join(sub, "Video.pt.json3"), []byte(j), 0o644)
-	os.WriteFile(filepath.Join(sub, "Video.pt-BR.json3"), []byte(j), 0o644) // same text: collapses
+	os.WriteFile(filepath.Join(sub, "Video.webd-tr.pt.json3"), []byte(j), 0o644)
+	os.WriteFile(filepath.Join(sub, "Video.webd-tr.pt-BR.json3"), []byte(j), 0o644) // same text: collapses
 	if n := converterTranscricoes("txt", dir, time.Now().Add(-time.Minute)); n != 1 {
 		t.Fatal(n)
 	}

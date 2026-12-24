@@ -166,7 +166,7 @@ webd LINK -c cookies.txt      with a sign-in exported from your browser
 webd LINK -F                  formats the site offers
 webd formats                  every format word
 webd tools                    versions of yt-dlp, ffmpeg, gallery-dl and deno
-webd update | uninstall       those tools only, not webd itself
+webd update | uninstall       those tools only; it tells you if webd itself has a new version
 webd path                     put webd on PATH (Windows)
 ```
 
@@ -174,9 +174,9 @@ webd path                     put webd on PATH (Windows)
 |---|---|
 | video | `4k` `1080` `720` … · `mp4` `mkv` `webm` `mov` `gif` … · `av1` `h264` `60fps` |
 | audio | `mp3` `m4a` `opus` `ogg` `flac` `wav` … · `320k` `128k` · `audio` (original) · `1080 mp4 128k` for a video's sound |
-| text | `transcript [txt\|md\|json]` · `subs [srt\|vtt]` · `info` `description` `comments` |
+| text | `transcript [txt\|md\|json]` · `subs [srt\|vtt]` · `info` `description` · `comments [txt\|json]` |
 | image | `thumb [jpg\|png]` · `gallery [zip\|cbz]` (photos and albums, via gallery-dl) |
-| extras | `playlist` `+subs` `+thumb` `nosponsor` · `chrome` `firefox`… use your browser login |
+| extras | `playlist` `+subs` `+thumb` `nosponsor` · `chapters` (one file each, in a folder) · `chrome` `firefox`… use your browser login |
 
 Words combine (`4k av1 60fps`, `mp3 320k +thumb`, `transcript txt 720`), and a typo gets a
 suggestion (`mp33` → `mp3`). Portuguese words work too.

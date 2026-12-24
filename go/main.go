@@ -77,10 +77,13 @@ func cli(args []string) int {
 	}
 	s.Nav = ou(cookies, s.Nav)
 	if listar {
+		cod := 0
 		for _, u := range urls {
-			listarFormatos(u, s.Nav)
+			if !listarFormatos(u, s.Nav) {
+				cod = 1
+			}
 		}
-		return 0
+		return cod
 	}
 	var spot []string
 	urls = slices.DeleteFunc(urls, func(u string) bool {
@@ -151,7 +154,9 @@ func principal(args []string) int {
 	case contem([]string{"ferramentas", "tools"}, cmd):
 		ferramentas("")
 	case contem([]string{"atualizar", "update"}, cmd):
-		ferramentas("a")
+		if !ferramentas("a") {
+			return 1
+		}
 	case contem([]string{"remover", "uninstall"}, cmd):
 		remover()
 	case cmd == "sites":

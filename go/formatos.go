@@ -98,9 +98,16 @@ var VOCAB = func() []string {
 func flagsLegenda() []string {
 	l := "all,-live_chat"
 	if CFG.LegendaIdioma != "all" {
-		l = strings.ReplaceAll(CFG.LegendaIdioma, ",", ".*,") + ".*"
+		// pt, pt-PT, countries, the original and named ones (11 letters); not pt-ar, one of the dozens YouTube
+		// translates from other captions. yt-dlp ignores case, so only countries that aren't also a language
+		var ls []string
+		for _, x := range strings.Split(CFG.LegendaIdioma, ",") {
+			ls = append(ls, x+`(-(`+x+`|br|us|gb|au|nz|ie|mx|ch|at|jp|kr|419|orig|[\w-]{11}))?`)
+		}
+		l = strings.Join(ls, ",")
 	}
-	return []string{"--write-subs", "--write-auto-subs", "--sub-langs", l, "--sleep-subtitles", "1", "--ignore-errors"}
+	// YouTube's automatic captions repeat every line in vtt, not in srt
+	return []string{"--write-subs", "--write-auto-subs", "--sub-langs", l, "--sub-format", "srt/best", "--sleep-subtitles", "1", "--ignore-errors"}
 }
 
 // Spec is what the format words ask for.
@@ -242,6 +249,9 @@ func montar(tokens []string, fmtID string) (Spec, []string) {
 		s.Tipo, s.Ext = "legenda", extDe(em(SUB_EXT))
 	case ultimo == "info" || ultimo == "desc" || ultimo == "comentarios":
 		s.Tipo = ultimo
+		if ultimo == "comentarios" {
+			s.Ext = ou(extDe(func(x string) bool { return x == "json" }), "txt")
+		}
 	case slices.Contains(tipos, "audio") || extDe(audYT) != "" || extDe(audFF) != "" || (s.Abr != "" && len(exts) == 0):
 		s.Tipo = "audio"
 		s.Ext = ou(extDe(audYT), extDe(audFF))
@@ -407,7 +417,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	switch {
 	case plist:
 		saida = filepath.Join(pasta, "%(playlist&{}|)s", "%(playlist_index&{:02d} - |)s"+titulo+".%(ext)s")
-	case s.Tipo == "tr":
+	case s.Tipo == "tr" || s.Mods["capitulos"]:
 		saida = filepath.Join(pasta, curto, curto+".%(ext)s")
 	default:
 		saida = filepath.Join(pasta, titulo+".%(ext)s")
@@ -416,6 +426,16 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	if s.Temp != "" { // yt-dlp ignores -P when -o is absolute
 		saida = "." + strings.TrimPrefix(saida, filepath.Clean(pasta))
 		extra = append(extra, "-P", "home:"+pasta, "-P", "temp:"+s.Temp)
+	}
+	if s.Mods["capitulos"] {
+		dir := filepath.Dir(saida)
+		if plist {
+			dir = filepath.Join(dir, curto)
+		}
+		extra = append(extra, "-o", "chapter:"+filepath.Join(dir, "%(section_number)02d - "+strings.ReplaceAll(curto, "(title)", "(section_title)")+".%(ext)s"))
+	}
+	if s.Tipo == "tr" { // so its captions aren't taken for the ones of another download
+		extra = append(extra, "-o", "subtitle:"+strings.TrimSuffix(saida, "%(ext)s")+MARCA_TR+".%(ext)s")
 	}
 	if s.Nome != "" { // changes the title itself, so the file name and the tags follow
 		extra = append(extra, "--replace-in-metadata", "title", `(?s)\A.*\Z`, strings.ReplaceAll(s.Nome, `\`, `\\`))
@@ -488,11 +508,11 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		c = append(c, "--skip-download", "--write-description")
 	case tipo == "comentarios":
 		// all comments of a big video take hours: keep the first 1000 (top ones)
-		c = append(c, "--skip-download", "--write-comments", "--write-info-json",
+		c = append(c, "--skip-download", "--write-comments", "--write-info-json", "--no-write-playlist-metafiles",
 			"--extractor-args", "youtube:max_comments=1000")
 	case tipo == "tr" && !s.ComVideo:
 		c = append(append(c, "--skip-download"), flagsLegenda()...)
-		c = append(c, "--sub-format", "json3")
+		c = append(c, "--sub-format", FORMATOS_TR)
 	case tipo == "audio":
 		if a, ok := AUD_YT[ext]; ok {
 			c = append(c, "-f", ou(s.Fmt, "ba/b"), "-x", "--audio-format", a,
@@ -518,7 +538,7 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		}
 		switch {
 		case tipo == "tr":
-			c = append(append(c, flagsLegenda()...), "--sub-format", "json3", "--merge-output-format", ext)
+			c = append(append(c, flagsLegenda()...), "--sub-format", FORMATOS_TR, "--merge-output-format", ext)
 		case tem(VID_FF, ext):
 			c = append(c, "--merge-output-format", "mkv")
 			conv = &conversao{ext, VID_FF[ext]}
@@ -550,6 +570,10 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	}
 	if m["+legenda"] && tipo == "video" && s.corteTxt() == "" { // captions aren't cut along: they would be out of time
 		c = append(append(c, flagsLegenda()...), "--embed-subs", "--compat-options", "no-keep-subs") // inside the video only
+		if ext == "webm" {
+			// the only kind it holds
+			c = append(c, "--sub-format", "vtt/best")
+		}
 	}
 	if m["+capa"] {
 		c = append(c, "--embed-thumbnail", "--embed-metadata")
@@ -563,10 +587,13 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 	if s.corteTxt() != "" { // the chapters are of the whole video
 		c = append(c, "--no-embed-chapters")
 	} else if m["sem-patrocinio"] {
-		c = append(c, "--sponsorblock-remove", "all")
+		c = append(c, "--sponsorblock-remove", "default") // "all" would also cut jokes and side talk
 	}
 	if m["live"] {
 		c = append(c, "--live-from-start")
+	}
+	if slices.Contains(c, "--write-subs") { // a refused caption is only a warning
+		c = slices.DeleteFunc(c, func(x string) bool { return x == "--no-warnings" })
 	}
 	if info != "" {
 		return append(c, "--load-info-json", info), conv

@@ -74,6 +74,7 @@ webd 2.0 is a Go rewrite of an earlier Python version, with the same features.
 
 ## Tests
 
+- `go test -tags rede -run TestFuncoesReal .`: description, comments, chapters, captions and transcripts on real sites.
 - `go test .`: formats, settings, log, keys, transcripts, SHA-256 check, size prediction, clicks and the
   width of every screen (offline, ~2 s).
 - `go test -tags rede -run TestTelaReal -v`: the full-screen UI with scripted keys and real

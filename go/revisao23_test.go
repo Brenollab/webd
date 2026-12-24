@@ -234,7 +234,7 @@ func TestAjustes23(t *testing.T) {
 	if spec(t, "best").Altura != 0 || spec(t, "480").Altura != 480 || spec(t, "mp3").Abr != "128k" || spec(t, "flac").Abr != "" || spec(t, "mp3 320k").Abr != "320k" {
 		t.Fatal("defaults")
 	}
-	if c, _ = cmdYtdlp(spec(t, "srt"), "https://x", "C:/tmp", "", true); depois(c, "--sub-langs") != "es.*" {
+	if c, _ = cmdYtdlp(spec(t, "srt"), "https://x", "C:/tmp", "", true); !strings.HasPrefix(depois(c, "--sub-langs"), "es(") || strings.Contains(depois(c, "--sub-langs"), ",") {
 		t.Fatal(c)
 	}
 	// every setting has a name for each value, and changing it survives a reload
