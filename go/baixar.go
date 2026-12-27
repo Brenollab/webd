@@ -192,7 +192,8 @@ func baseGaleria(nav string) (cmd []string) {
 	// its cache (logins, cookies) goes to webd's folder instead of AppData
 	if os.MkdirAll(CACHE, 0o755) == nil {
 		cfg := filepath.Join(CACHE, "gallery-dl.json")
-		b, _ := json.Marshal(map[string]any{"cache": map[string]string{"file": filepath.Join(CACHE, "gallery-dl.sqlite3")}})
+		b, _ := json.Marshal(map[string]any{"cache": map[string]string{"file": filepath.Join(CACHE, "gallery-dl.sqlite3")},
+			"output": map[string]string{"stdout": "utf-8", "stderr": "utf-8"}}) // or the saved paths lose letters
 		if os.WriteFile(cfg, b, 0o644) == nil {
 			cmd = append(cmd, "-c", cfg)
 		}
@@ -410,8 +411,10 @@ func executar(s Spec, url, pasta string, quieto bool, cb evento, info string, ca
 		if r.ok && aparte && s.Mods["capitulos"] && !cancelado() {
 			r.nota = arrumarCapitulos(pasta, s.Tipo == "audio" && CFG.AudioCapaETags, cb)
 		}
-		if r.ok && s.Tipo == "tr" && converterTranscricoes(s.Trf, pasta, inicio) == 0 {
-			r.ok, r.erro = false, ou(r.erro, r.semLeg, t("sem_legenda"))
+		if r.ok && s.Tipo == "tr" {
+			if r.arquivos = converterTranscricoes(s.Trf, pasta, inicio); len(r.arquivos) == 0 {
+				r.ok, r.erro = false, ou(r.erro, r.semLeg, t("sem_legenda"))
+			}
 		}
 		if r.ok && aparte && !cancelado() {
 			var erro string
@@ -555,6 +558,10 @@ func explicar(erro string) string {
 	if strings.Contains(erro, "confirm you") || strings.Contains(erro, "--cookies") {
 		return t("pede_login")
 	}
+	// sites change every few weeks and only a new yt-dlp follows them
+	if st, err := os.Stat(achar("yt-dlp")); erro != "" && err == nil && time.Since(st.ModTime()) > 30*24*time.Hour {
+		return erro + "  ·  " + t("yt_velho")
+	}
 	return erro
 }
 
@@ -634,7 +641,7 @@ var travaTr sync.Mutex
 
 // converterTranscricoes: captions → [HH:MM:SS] text in md/txt/json.
 // Languages with the same text collapse into one file.
-func converterTranscricoes(trf, pasta string, desde time.Time) int {
+func converterTranscricoes(trf, pasta string, desde time.Time) (feitos []string) {
 	arqs := achados(pasta, "*."+MARCA_TR+".*")
 	sort.Slice(arqs, func(i, j int) bool {
 		di, dj := filepath.Dir(arqs[i]), filepath.Dir(arqs[j])
@@ -643,7 +650,7 @@ func converterTranscricoes(trf, pasta string, desde time.Time) int {
 		}
 		return len(filepath.Base(arqs[i])) < len(filepath.Base(arqs[j]))
 	})
-	feitos, vistos := 0, map[string]bool{}
+	vistos := map[string]bool{}
 	for _, arq := range arqs {
 		if st, err := os.Stat(arq); err != nil || st.ModTime().Before(desde) {
 			continue
@@ -694,9 +701,10 @@ func converterTranscricoes(trf, pasta string, desde time.Time) int {
 			}
 			corpo = strings.Join(partes, "\n") + "\n"
 		}
-		if os.WriteFile(filepath.Join(filepath.Dir(arq), titulo+"."+idioma+"."+trf), []byte(corpo), 0o644) == nil {
+		novo := filepath.Join(filepath.Dir(arq), titulo+"."+idioma+"."+trf)
+		if os.WriteFile(novo, []byte(corpo), 0o644) == nil {
 			os.Remove(arq)
-			feitos++
+			feitos = append(feitos, novo)
 		}
 	}
 	return feitos
@@ -798,7 +806,7 @@ func baixar(urls []string, s Spec, pasta string, jobs int) bool {
 
 func listarFormatos(url, nav string) bool {
 	if garantir("yt-dlp") {
-		args := []string{"-F", "-q", "--no-playlist", "--no-warnings", "--cache-dir", filepath.Join(CACHE, "yt-dlp")}
+		args := []string{"-F", "-q", "--encoding", "utf-8", "--no-playlist", "--no-warnings", "--cache-dir", filepath.Join(CACHE, "yt-dlp")}
 		args = append(args, login(nav)...)
 		if d := achar("deno"); d != "" {
 			args = append(args, "--js-runtimes", "deno:"+d)

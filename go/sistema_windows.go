@@ -220,6 +220,38 @@ func aspaSolta(path string) string {
 	return ruim
 }
 
+// arrumarPath puts alvo in the user PATH (or with tirar, takes it out). Folders webd was moved away from go,
+// and another webd still there comes after this one.
+func arrumarPath(partes []string, alvo string, tirar bool) (out []string) {
+	onde := -1
+	for _, p := range partes {
+		limpo := strings.ToLower(strings.TrimRight(expandir(p), `\`))
+		if strings.EqualFold(limpo, alvo) {
+			if !tirar && onde < 0 {
+				onde, out = len(out), append(out, p)
+			}
+			continue
+		}
+		if tirar {
+			out = append(out, p)
+			continue
+		}
+		if (strings.HasSuffix(limpo, `\webd`) || strings.HasSuffix(limpo, `\webd\go`)) && !strings.Contains(limpo, "%") {
+			if _, err := os.Stat(limpo); os.IsNotExist(err) && existe(filepath.VolumeName(limpo)+`\`) { // not just an unplugged drive
+				continue
+			}
+		}
+		if onde < 0 && existe(filepath.Join(limpo, "webd.exe")) {
+			onde, out = len(out), append(out, alvo)
+		}
+		out = append(out, p)
+	}
+	if !tirar && onde < 0 {
+		out = append(out, alvo)
+	}
+	return
+}
+
 // porNoPath adds (or with tirar, removes) webd's folder to the user PATH.
 func porNoPath(tirar bool) {
 	alvo := ROOT
@@ -253,11 +285,8 @@ func porNoPath(tirar bool) {
 		}
 	}
 	mesmo := func(p string) bool { return strings.EqualFold(strings.TrimRight(p, `\`), alvo) }
-	tem := false
-	for _, p := range partes {
-		tem = tem || mesmo(p)
-	}
-	if tem != tirar {
+	antes := partes
+	if partes = arrumarPath(antes, alvo, tirar); slices.Equal(antes, partes) {
 		if tirar {
 			println2(DM + t("nada") + R)
 		} else {
@@ -265,17 +294,6 @@ func porNoPath(tirar bool) {
 			avisar(strings.Join(partes[:slices.IndexFunc(partes, mesmo)+1], ";"))
 		}
 		return
-	}
-	if tirar {
-		var fica []string
-		for _, p := range partes {
-			if !mesmo(p) {
-				fica = append(fica, p)
-			}
-		}
-		partes = fica
-	} else {
-		partes = append(partes, alvo)
 	}
 	novo := strings.Join(partes, ";")
 	if tipo == registry.SZ {

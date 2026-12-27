@@ -19,14 +19,43 @@ func ehSetup(exe string, args []string) bool {
 	return (len(args) == 0 && strings.Contains(strings.ToLower(filepath.Base(exe)), "setup")) || slices.Equal(args, []string{"setup"})
 }
 
+// pastaApp: always the same place, one nobody tidies up: a webd that moves leaves the PATH behind.
 func pastaApp() string {
 	casa, _ := os.UserHomeDir()
-	antiga := filepath.Join(pastaDownloads(casa), "webd") // where the first installer put it: update it there
-	if existe(filepath.Join(antiga, "webd.exe")) && !existe(filepath.Join(antiga, ".git")) {
-		return antiga
-	}
-	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "webd")
+	nova := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "webd")
+	trazerAntiga(filepath.Join(pastaDownloads(casa), "webd"), nova)
+	return nova
 }
+
+// trazerAntiga moves what the first installer left in Downloads, only webd's own files.
+func trazerAntiga(antiga, nova string) {
+	if !existe(filepath.Join(antiga, "webd.exe")) || existe(filepath.Join(antiga, ".git")) || existe(filepath.Join(nova, "webd.exe")) {
+		return
+	}
+	os.MkdirAll(nova, 0o755)
+	for _, n := range []string{"bin", "cache", "config.json", "historico.json", "baixados.json", "spotify.login", "webd.log"} {
+		if !existe(filepath.Join(nova, n)) {
+			os.Rename(filepath.Join(antiga, n), filepath.Join(nova, n))
+		}
+	}
+	for _, n := range []string{"webd.exe", "install.ps1"} {
+		os.Remove(filepath.Join(antiga, n))
+	}
+	os.Remove(antiga) // only if now empty
+}
+
+// AVISO answers for webd when webd.exe is gone: Windows runs an .exe first and only then a .cmd.
+const AVISO = `@echo off
+if exist "%~dp0webd.exe" "%~dp0webd.exe" %* & exit /b
+echo.
+echo   webd.exe is gone from %~dp0
+echo   Windows Defender probably removed it by mistake: see Windows Security, Protection history.
+echo   To install it again: https://github.com/Brenollab/webd/releases/latest
+echo.
+echo   O webd.exe sumiu dessa pasta. Deve ter sido o Windows Defender, por engano: veja em
+echo   Seguranca do Windows, Historico de protecao. Para instalar de novo, use o link acima.
+exit /b 1
+`
 
 func copiarExe(de, para string) error {
 	src, err := os.Open(de)
@@ -69,6 +98,7 @@ func instalarApp() int {
 		}
 	}
 	os.Remove(filepath.Join(ROOT, "install.ps1")) // the first installer's uninstaller: Windows' Apps list replaces it
+	os.WriteFile(filepath.Join(ROOT, "webd.cmd"), []byte(strings.ReplaceAll(AVISO, "\n", "\r\n")), 0o644)
 	ok := true
 	for _, p := range PROGS {
 		ok = (achar(p) != "" || instalar(p)) && ok

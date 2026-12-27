@@ -67,7 +67,7 @@ func TestTranscricaoVtt(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "V."+MARCA_TR+".en.vtt"), []byte("WEBVTT\r\n\r\n1\r\n00:01.500 --> 00:03.000 align:start\r\n<c>Tom &amp; Ann</c>\r\nsay hi\r\n\r\n01:00:02.000 --> 01:00:03.000\r\nbye\r\n"), 0o644)
 	os.WriteFile(filepath.Join(d, "V."+MARCA_TR+".pt.srt"), []byte("1\n00:00:02,000 --> 00:00:03,000\noi\n"), 0o644)
 	os.WriteFile(filepath.Join(d, "outro.en.srt"), []byte("1\n00:00:02,000 --> 00:00:03,000\noi\n"), 0o644)
-	if n := converterTranscricoes("txt", dir, time.Now().Add(-time.Minute)); n != 2 {
+	if n := converterTranscricoes("txt", dir, time.Now().Add(-time.Minute)); len(n) != 2 {
 		t.Fatal(n)
 	}
 	en, _ := os.ReadFile(filepath.Join(d, "V.en.txt"))

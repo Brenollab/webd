@@ -61,3 +61,25 @@ func TestFuncoesReal(t *testing.T) {
 		})
 	}
 }
+
+// The path the tools report must exist: Windows' own code page would lose these letters.
+func TestNomeReal(t *testing.T) {
+	dir := t.TempDir()
+	bin, _ := filepath.Abs("bin")
+	definirRaiz(dir)
+	BIN = bin
+	CFG = padrao()
+	const nome = "Canção ？日本 ♥"
+	s, _ := montar([]string{"mp3", "64k"}, "")
+	s.Nome = nome
+	r := executar(s, VID, filepath.Join(dir, "yt"), true, nil, "", nil)
+	if !r.ok || len(r.arquivos) != 1 || !existe(r.arquivos[0]) || !strings.Contains(r.arquivos[0], nome) {
+		t.Errorf("%v %q %q", r.ok, r.arquivos, r.erro)
+	}
+	s, _ = montar([]string{"gallery"}, "")
+	s.Fotos, s.Nome = []string{"https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg"}, nome
+	r = rodarGaleria(s, VID, dir, true, func(string, any) {})
+	if !r.ok || len(r.arquivos) != 1 || !existe(r.arquivos[0]) {
+		t.Errorf("%v %q %q", r.ok, r.arquivos, r.erro)
+	}
+}

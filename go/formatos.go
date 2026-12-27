@@ -456,7 +456,8 @@ func cmdYtdlp(s Spec, url, pasta, info string, rapido bool) ([]string, *conversa
 		partes = 1
 		extra = append(extra, "--limit-rate", fmt.Sprintf("%dM", n))
 	}
-	c := []string{yt, "--no-warnings", "--color", "never", pl, "-o", saida,
+	// the packed yt-dlp ignores PYTHONUTF8: without --encoding, letters outside Windows' code page vanish from the paths
+	c := []string{yt, "--encoding", "utf-8", "--no-warnings", "--color", "never", pl, "-o", saida,
 		"--progress", "--newline", "--progress-template", PROGRESSO,
 		"--print", "video:@V%(is_live)s", "--print", "video:@T%(title)s",
 		"--print", "after_move:@A%(extractor_key)s %(id)s", "--print", "after_move:@F%(filepath)s",

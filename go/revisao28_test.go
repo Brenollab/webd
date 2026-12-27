@@ -141,6 +141,7 @@ func TestTeclasAleatorias(t *testing.T) {
 		{Title: "v", Duration: 100, Formats: []formato{{Vcodec: "avc1", Acodec: "none", Height: 720, Ext: "mp4", Tbr: 100}, {Vcodec: "none", Acodec: "opus", Ext: "webm", Abr: 128}}},
 		{Formats: []formato{{Vcodec: "none", Acodec: "mp3", Ext: "mp3"}}},
 		{Title: "  ", Formats: []formato{{Ext: "mp4"}}},
+		{Title: "ch", Chapters: make([]json.RawMessage, 3), Formats: []formato{{Vcodec: "avc1", Acodec: "mp4a", Height: 720, Ext: "mp4"}}},
 		{Title: "pl", Type: "playlist", PlaylistCount: 3, Entries: []json.RawMessage{[]byte(`{"title":"a","duration":3}`), []byte(`null`), []byte(`{"id":"z"}`)}},
 		{Title: "empty", Type: "playlist"},
 		{Title: "g", Type: "galeria", PlaylistCount: 30},

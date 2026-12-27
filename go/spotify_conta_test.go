@@ -188,7 +188,7 @@ func TestLoginSpotify(t *testing.T) {
 func TestTelaConta(t *testing.T) {
 	s := fingirSpotify(t)
 	fingirFerramentas()
-	CFG.Spotify = true
+	CFG.Spotify, CFG.Pasta = true, t.TempDir()
 	a := novoApp()
 	espera := func(o string, f func() bool) {
 		t.Helper()

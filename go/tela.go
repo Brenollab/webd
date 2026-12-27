@@ -586,7 +586,7 @@ func (a *App) opcoes() []opcao {
 		if a.info != nil && a.info.Type == "galeria" && e.palavras[0] != "galeria" {
 			continue
 		}
-		if e.palavras[0] == "capitulos" && (a.info == nil || len(a.info.Chapters) < 2 || a.playlist) {
+		if e.palavras[0] == "capitulos" && (a.info == nil || len(a.info.Chapters) < 2) {
 			continue
 		}
 		rot := e.pt
